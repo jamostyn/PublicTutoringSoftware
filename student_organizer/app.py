@@ -170,7 +170,7 @@ class App(tk.Tk):
         studentm.add_command(label="Edit subject list…", command=lambda: self._edit_list("subject"))
         studentm.add_command(label="Edit tag list…", command=lambda: self._edit_list("tag"))
         studentm.add_separator()
-        studentm.add_command(label="Log meeting…", command=lambda: self._add_meeting(),
+        studentm.add_command(label="Log session…", command=lambda: self._add_meeting(),
                              accelerator=f"{MOD_LABEL}+M")
         studentm.add_command(label="Log parent message…", command=lambda: self._add_message(),
                              accelerator=f"{MOD_LABEL}+P")
@@ -229,7 +229,7 @@ class App(tk.Tk):
         ttk.Checkbutton(left, text="Show inactive students", variable=self.show_inactive,
                         command=self._load_students).pack(anchor="w", pady=(0, 4))
         self.students = Table(left, [("name", "Name", 135), ("year", "Year", 75),
-                                     ("last", "Last meeting", 95)],
+                                     ("last", "Last session", 95)],
                               height=20, stretch_col="name")
         self.students.pack(fill="both", expand=True)
         self.students.bind_select(self._on_student_select)
@@ -263,7 +263,7 @@ class App(tk.Tk):
         stats = ttk.Frame(tab)
         stats.pack(fill="x")
         self.stat_labels = {}
-        for i, (key, cap) in enumerate([("meetings", "meetings"), ("hours", "hours tutored"),
+        for i, (key, cap) in enumerate([("meetings", "sessions"), ("hours", "hours tutored"),
                                         ("messages", "parent messages"),
                                         ("attempts", "assignments logged"),
                                         ("accuracy", "accuracy")]):
@@ -277,7 +277,7 @@ class App(tk.Tk):
         info = ttk.Frame(tab, padding=(0, 16, 0, 0))
         info.pack(fill="x")
         self.info_vars = {}
-        for r, (key, label) in enumerate([("last_meeting", "Last meeting"),
+        for r, (key, label) in enumerate([("last_meeting", "Last session"),
                                           ("last_message", "Last parent message"),
                                           ("up_next", "Up next"),
                                           ("their_time", "Their time now"),
@@ -299,7 +299,7 @@ class App(tk.Tk):
         self.overview_notes = ScrolledText(self.old_notes_frame, height=6, readonly=True)
         self.overview_notes.pack(fill="both", expand=True)
 
-        self.summary_label = ttk.Label(tab, text="Latest meeting summary",
+        self.summary_label = ttk.Label(tab, text="Latest session summary",
                                        font=ui_font(10, "bold"))
         self.summary_label.pack(anchor="w", pady=(12, 2))
         self.overview_summary = RichText(tab, height=8, readonly=True)
@@ -328,11 +328,11 @@ class App(tk.Tk):
 
     def _build_meetings_tab(self):
         self.meetings, self.meeting_preview = self._build_list_tab(
-            "Meetings",
+            "Sessions",
             [("when", "Date / time", 150), ("theirs", "Student's time", 130),
              ("len", "Minutes", 70), ("title", "Title / focus", 220),
              ("summary", "Summary", 350)],
-            "summary", ("Log meeting", self._add_meeting), self._edit_meeting,
+            "summary", ("Log session", self._add_meeting), self._edit_meeting,
             self._delete_meeting, "AI summary & notes")
         self.meetings.bind_select(self._preview_meeting)
 
@@ -667,7 +667,7 @@ class App(tk.Tk):
             return
         row = self.db.get_student(self.student_id)
         if not confirm(self, "Delete student",
-                       f"Permanently delete {row['name']} and ALL of their contacts, meetings, "
+                       f"Permanently delete {row['name']} and ALL of their contacts, sessions, "
                        "parent messages and practice history?\n\nTip: to just hide a student, edit "
                        "them and untick 'Active student' instead."):
             return
@@ -743,7 +743,7 @@ class App(tk.Tk):
             else:
                 self.overview_summary.set_runs([*heading, ("(no summary yet)", ())])
         else:
-            self.overview_summary.set("No meetings logged yet.")
+            self.overview_summary.set("No sessions logged yet.")
 
     def _show_old_notes(self, text: str | None):
         self.overview_notes.set(text)
@@ -776,7 +776,7 @@ class App(tk.Tk):
             return
         m = self.db.get_meeting(mid)
         runs = (richtext.load(m["ai_summary_rich"], m["ai_summary"]) or
-                [(m["ai_summary"] or "(no AI summary yet — double-click the meeting to add one)",
+                [(m["ai_summary"] or "(no AI summary yet — double-click the session to add one)",
                   ())])
         if m["notes"]:
             runs += [("\n\n— My notes —\n", ("font:::b",)),
@@ -786,7 +786,7 @@ class App(tk.Tk):
     def _add_meeting(self):
         if not self._require_student():
             return
-        dlg = FormDialog(self, "Log meeting", MEETING_FIELDS,
+        dlg = FormDialog(self, "Log session", MEETING_FIELDS,
                          initial={"meeting_at": times.today_at(config.get_meeting_time()),
                                   "duration_min": 60},
                          validate=_validate_meeting)
@@ -801,7 +801,7 @@ class App(tk.Tk):
         mid = self.meetings.selected_id()
         if mid is None:
             return
-        dlg = FormDialog(self, "Edit meeting", MEETING_FIELDS,
+        dlg = FormDialog(self, "Edit session", MEETING_FIELDS,
                          initial=dict(self.db.get_meeting(mid)), validate=_validate_meeting)
         if dlg.result:
             self.db.update_meeting(mid, **dlg.result)
@@ -813,7 +813,7 @@ class App(tk.Tk):
         if mid is None:
             return
         m = self.db.get_meeting(mid)
-        if confirm(self, "Delete meeting", f"Delete the meeting on {m['meeting_at']}?"):
+        if confirm(self, "Delete session", f"Delete the session on {m['meeting_at']}?"):
             self.db.delete_meeting(mid)
             self._load_meetings()
             self._after_change()

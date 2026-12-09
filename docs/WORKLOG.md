@@ -222,3 +222,14 @@ Proof: 14 planted bugs, 14 caught.
 Left for the sweep: the Windows clipboard reader is only tried on GitHub's Windows machines (a test
 there puts HTML on the clipboard); never looked at on screen. Problem prompts stay plain.
 `app.py`'s preview code builds runs by hand in two places.
+
+## 2026-12-09 — Meetings are called sessions   [commit: the one that renames the Meetings tab]
+What: everywhere the app shows the word, a meeting is now a "session" (tab, buttons, menu, form
+titles, Overview, Settings, the delete question), matching "Next session" and "In session" which
+already meant the same thing. Only wording changed: the table, columns, settings key and code
+names keep "meeting", so no data or upgrade is involved.
+Touched: `app.py`, `settings_dialog.py`, `__init__.py`, `tests/test_app_hidden.py`, `README.md`,
+`docs/`.
+New agreements: none. Tab names → `tests/test_app_hidden.py::test_tab_order` (existing).
+Left for the sweep: code names (`MEETING_FIELDS`, `_add_meeting`, `meeting_preview`) still say
+meeting; renaming them would touch many lines for no visible gain.

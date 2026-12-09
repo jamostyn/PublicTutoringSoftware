@@ -13,8 +13,8 @@ it has not been guessed.
 | Problem-set subject choices | the subject list | `practice.set_fields` | Suggestions only; any text is accepted |
 | Contact relationships | 9 choices | `contacts.RELATIONSHIPS` | Suggestions only; any text is accepted. "Student themself" is special: no name needed |
 | Message channels | 6 names | `app.CHANNELS` | Suggestions only; any text is accepted |
-| Default meeting length | 60 minutes | `app._add_meeting` | Why: not recorded |
-| Default meeting start time | 5:00 PM today | `config.MEETING_TIME`; changed in Settings (`settings.json`) | The owner's meetings are almost always after 5 PM (2026-12-09) |
+| Default session length | 60 minutes | `app._add_meeting` | Why: not recorded |
+| Default session start time | 5:00 PM today | `config.MEETING_TIME`; changed in Settings (`settings.json`) | The owner's meetings are almost always after 5 PM (2026-12-09) |
 | Outline detection | 3+ assignment cells | `importers.parse_outline_csv` | Why: not recorded |
 | Section detection | ALL CAPS, at most 3 words | `importers._is_section` | Matches the owner's tracking sheet (`MATH`, `READING`) |
 | Mac font size shift | +3 points | `compat.ui_font` | Stated in `compat.py`: macOS draws the same size smaller; its normal UI text is 13 pt |

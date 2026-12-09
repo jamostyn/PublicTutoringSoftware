@@ -28,7 +28,7 @@ Guard: `tests/test_upgrades.py` fails if steps 2 or 3 are skipped.
 |---|---|---|
 | Student | `app.STUDENT_FIELDS` | `Database.STUDENT_FIELDS` |
 | Contact | `contacts.CONTACT_FIELDS` | `Database.CONTACT_FIELDS` |
-| Meeting | `app.MEETING_FIELDS` | `Database.MEETING_FIELDS` |
+| Session (a meeting) | `app.MEETING_FIELDS` | `Database.MEETING_FIELDS` |
 | Parent message | `app._message_fields()` | `Database.MESSAGE_FIELDS` |
 | Problem | `practice.PROBLEM_FIELDS` | `Database.PROBLEM_FIELDS` (and `importers.FIELDS`) |
 | Problem set | `practice.set_fields()` | `allowed` in `Database.update_problem_set` and the arguments of `add_problem_set` |
@@ -92,7 +92,7 @@ Put it in `compat.py` and import it. Guarded by
 
 ## Reorder or add a tab
 
-`app.py` switches tabs by position: `tabs.select(1)` Meetings,
+`app.py` switches tabs by position: `tabs.select(1)` Sessions,
 `tabs.select(2)` Parent Messages, `tabs.select(3)` Practice (two places).
 Guard: `test_tab_order`.
 

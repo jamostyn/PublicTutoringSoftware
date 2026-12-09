@@ -39,7 +39,7 @@ class SettingsDialog(tk.Toplevel):
         self.show_button = ttk.Button(buttons, text=f"Show in {FILE_MANAGER}", command=show)
         self.show_button.pack(side="left", padx=(6, 0))
 
-        meetings = ttk.LabelFrame(self, text="New meetings", padding=12)
+        meetings = ttk.LabelFrame(self, text="New sessions", padding=12)
         meetings.pack(fill="x", padx=12, pady=(0, 12))
         ttk.Label(meetings, text="Start time:").pack(side="left")
         typed, half = format_time(datetime.strptime(meeting_time, "%H:%M"))

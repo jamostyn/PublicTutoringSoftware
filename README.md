@@ -2,7 +2,7 @@
 
 A desktop app for Windows and macOS for keeping track of tutoring clients:
 
-1. **Meetings**: when you met, how long, the focus, and the AI summary. Pasting keeps the
+1. **Sessions**: when you met, how long, the focus, and the AI summary. Pasting keeps the
    formatting (fonts, sizes, bold, lists, spacing); notes and messages can be formatted too.
 2. **Parent messages**: what you sent, to whom, how (email/text/call) and when.
 3. **Practice assignments**: a checklist of assignments per student, showing when each
@@ -17,7 +17,7 @@ students goes in that folder and nowhere else:
 
 ```
 <your data folder>/
-    organizer.db        all students, meetings, messages, problems and attempts
+    organizer.db        all students, sessions, messages, problems and attempts
     problem_files/      copies of every problem file you upload
     backups/            automatic copy of organizer.db each time the app opens (newest 15 kept)
     in-use.json         which computer has the app open right now (removed on closing)
@@ -31,7 +31,7 @@ To switch folders, open **Settings** (**File → Settings…**, or **Settings…
 Mac) and click **Change…**. **File → Change data folder…** does the same. If you pick a folder that already has an
 `organizer.db`, the app opens it.
 
-Settings also sets the **start time of a new meeting** (5:00 PM to begin with). It is kept on each
+Settings also sets the **start time of a new session** (5:00 PM to begin with). It is kept on each
 computer, so set it on both if you change it.
 
 **Moving between Windows and Mac:** the data folder works on both. Copy the whole folder to the
@@ -160,8 +160,8 @@ Control-click.
 - **Tags**: labels of your own for students. The list starts with *Before Software*. Tick tags on
   a student's New/Edit form; *Edit list…* there (or **Student → Edit tag list…**) adds, renames,
   reorders or deletes them. The second box under the search bar shows only students with one tag.
-- **Meetings tab**: *+ Log meeting* (Ctrl+M). Paste the AI summary with *Paste from clipboard*.
-  Double-click a meeting to edit it.
+- **Sessions tab**: *+ Log session* (Ctrl+M). Paste the AI summary with *Paste from clipboard*.
+  Double-click a session to edit it.
 - **Parent Messages tab**: *+ Log message* (Ctrl+P). The *To* box suggests the names,
   emails and phones of the student's contacts.
 - **Practice tab**: a checklist of every assignment for the selected student, grouped
@@ -185,15 +185,15 @@ Control-click.
   - The Overview tab shows what's up next for the student.
   - Redoing an assignment adds another entry ("✓ Done ×2"). The list shows the latest one and
     the History panel underneath shows them all (double-click a history entry to edit it).
-- **Dates and times** (meetings, parent messages and completed assignments): click the date to
+- **Dates and times** (sessions, parent messages and completed assignments): click the date to
   choose it from a calendar, type the time (`4:30`) and pick AM or PM. Typing `4:30 pm` or `16:30`
   moves the AM/PM choice for you. A time the app can't read, or one that contradicts the AM/PM
   choice, can't be saved; what you typed is left as it is for you to fix.
 - **Your time zone** is the computer's, shown at the bottom of the window. The app checks it every
   minute (not while a form is open). When it changes, every time on screen changes with it: a
-  meeting logged at 4:30 PM in New York shows as 13:30 in Los Angeles.
+  session logged at 4:30 PM in New York shows as 13:30 in Los Angeles.
 - **A student's time zone** (optional): choose it on the student form. The Overview tab then shows
-  their time now, and the Meetings tab shows each meeting in their time as well as yours.
+  their time now, and the Sessions tab shows each session in their time as well as yours.
 - **Times saved before time zones were added** are taken to be in the zone of the computer that
   first opens the data folder with this version. Update every computer that shares the folder.
 - Click any column header to sort by it.

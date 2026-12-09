@@ -99,7 +99,7 @@ class HiddenApp(unittest.TestCase):
         number (select(1) = Meetings, select(2) = Parent Messages, select(3) = Practice)."""
         tabs = self.app.tabs
         self.assertEqual([tabs.tab(i, "text") for i in range(tabs.index("end"))],
-                         ["Overview", "Meetings", "Parent Messages", "Practice"])
+                         ["Overview", "Sessions", "Parent Messages", "Practice"])
 
     def test_message_form_matches_what_the_database_saves(self):
         """Catches: a box added to the parent-message form that is silently never saved."""
