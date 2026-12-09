@@ -23,7 +23,7 @@ UPDATES_DIR = "updates"                    # <data folder>/updates/<student>/<da
 TEMPLATES_FILENAME = "update_templates.json"  # the update emails' wordings, kept with the data
 MAX_BACKUPS = 15
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS students (
@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS meetings (
     notes         TEXT DEFAULT '',
     ai_summary_rich TEXT DEFAULT '',        -- formatting for ai_summary (richtext.dump)
     notes_rich    TEXT DEFAULT '',          -- formatting for notes
+    subject       TEXT DEFAULT '',          -- the subject's name (kept if it leaves the list)
     created_at    TEXT NOT NULL
 );
 
@@ -290,7 +291,7 @@ class Database:
                          ("preferred_name", "TEXT DEFAULT ''"),
                          ("time_zone", "TEXT DEFAULT ''")],
             "meetings": [("utc_offset", "INTEGER"), ("ai_summary_rich", "TEXT DEFAULT ''"),
-                         ("notes_rich", "TEXT DEFAULT ''")],
+                         ("notes_rich", "TEXT DEFAULT ''"), ("subject", "TEXT DEFAULT ''")],
             "messages": [("utc_offset", "INTEGER"), ("body_rich", "TEXT DEFAULT ''")],
             "plan_items": [("utc_offset", "INTEGER")],
             "problems": [("section", "TEXT DEFAULT ''")],
@@ -305,6 +306,8 @@ class Database:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
                     if (table, name) == ("students", "grad_date"):
                         self._convert_grades()
+                    if (table, name) == ("meetings", "subject"):
+                        self._fill_session_subjects()
 
     def _fill_offsets(self) -> None:
         """Times saved before version 7 (or since, by an older copy of the app) don't say
@@ -312,6 +315,16 @@ class Database:
         for table, col in TIMES.items():
             self.conn.execute(f"UPDATE {table} SET utc_offset = local_offset({col}) "
                               "WHERE utc_offset IS NULL")
+
+    def _fill_session_subjects(self) -> None:
+        """One-time upgrade (version 11): sessions logged before they had a subject get
+        the student's subject when the student has exactly one. Others stay blank (the
+        app can't know which of several it was)."""
+        self.conn.execute(
+            "UPDATE meetings SET subject = (SELECT s.name FROM student_subjects l "
+            "JOIN subjects s ON s.id = l.subject_id WHERE l.student_id = meetings.student_id) "
+            "WHERE COALESCE(subject, '') = '' AND (SELECT COUNT(*) FROM student_subjects l "
+            "WHERE l.student_id = meetings.student_id) = 1")
 
     def _convert_grades(self) -> None:
         """One-time upgrade: turn the old 'grade' field into a graduation year."""
@@ -445,7 +458,7 @@ class Database:
         self.conn.commit()
 
     # -- meetings ---------------------------------------------------------
-    MEETING_FIELDS = ("meeting_at", "duration_min", "title", "ai_summary", "notes",
+    MEETING_FIELDS = ("meeting_at", "duration_min", "subject", "title", "ai_summary", "notes",
                       "ai_summary_rich", "notes_rich")
 
     def list_meetings(self, sid: int):
@@ -772,6 +785,11 @@ class Database:
                                   (name, row_id)).fetchone()
         if clash:
             raise ValueError(f"'{name}' is already on the list.")
+        if kind == "subject":       # sessions keep the subject by name: rename them too
+            old = self.conn.execute(f"SELECT name FROM {table} WHERE id = ?", (row_id,)).fetchone()
+            if old:
+                self.conn.execute("UPDATE meetings SET subject = ? WHERE subject = ?",
+                                  (name, old[0]))
         self._update(table, row_id, {"name": name})
 
     def move_name(self, kind: str, row_id: int, delta: int) -> None:

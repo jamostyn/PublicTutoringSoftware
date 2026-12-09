@@ -182,7 +182,7 @@ def _heading_band(w: _Writer, number: int, total: int, s) -> None:
     w.page.text(MARGIN, w.y + height - 16, f"Session {number} of {total}", "Helvetica-Bold",
                 9, GREY)
     w.page.text(MARGIN, w.y + height - 34, session_label(s), "Helvetica-Bold", 15)
-    details = " · ".join(x for x in (s["title"] or "",
+    details = " · ".join(x for x in (s["subject"] or "", s["title"] or "",
                                      f"{s['duration_min']} minutes" if s["duration_min"] else "")
                          if x)
     if details:
@@ -195,8 +195,8 @@ def _summary_runs(s):
 
 
 def build(student: str, sessions, written: datetime | None = None) -> pdf.Document:
-    """The notes PDF for ``sessions`` (rows with meeting_at, duration_min, title,
-    ai_summary, ai_summary_rich), oldest first."""
+    """The notes PDF for ``sessions`` (rows with meeting_at, duration_min, subject,
+    title, ai_summary, ai_summary_rich), oldest first."""
     sessions = sorted(sessions, key=lambda s: s["meeting_at"] or "")
     written = written or datetime.now()
     title = f"Session notes: {student}"
@@ -230,11 +230,12 @@ def build(student: str, sessions, written: datetime | None = None) -> pdf.Docume
                 w.write(line)
         else:
             w.write(Line([Piece(NO_SUMMARY, "Helvetica-Oblique", BODY_PT, GREY)]))
-        doc.bookmark(f"{n}. {session_label(s)}" + (f" — {s['title']}" if s["title"] else ""),
+        doc.bookmark(f"{n}. {session_label(s)}" + (f" — {s['subject']}" if s["subject"] else ""),
                      starts[-1])
 
     for n, (s, (page, y), start) in enumerate(zip(sessions, toc_rows, starts), start=1):
-        label = f"{n}.  {session_label(s)}" + (f"  —  {s['title']}" if s["title"] else "")
+        label = f"{n}.  {session_label(s)}" + "".join(
+            f"  —  {x}" for x in (s["subject"], s["title"]) if x)
         number = f"page {start + 1}"
         room = WIDTH - pdf.text_width(number, "Helvetica", 11) - 12
         while pdf.text_width(label, "Helvetica", 11) > room and len(label) > 4:

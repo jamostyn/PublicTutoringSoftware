@@ -44,6 +44,8 @@ STUDENT_FIELDS = [
 MEETING_FIELDS = [
     {"key": "meeting_at", "label": "Date / time", "kind": "custom", "make": DateTimeField},
     {"key": "duration_min", "label": "Length (minutes)", "width": 8},
+    # Options are the student's subjects, filled in per session by App._meeting_fields.
+    {"key": "subject", "label": "Subject", "kind": "combo", "readonly_combo": True, "options": []},
     {"key": "title", "label": "Title / focus"},
     {"key": "ai_summary", "label": "AI summary", "kind": "text", "height": 14, "paste": True,
      "rich": True, "weight": 3},
@@ -69,8 +71,18 @@ def _validate_student(v: dict) -> dict:
     return v
 
 
-def _validate_meeting(v: dict) -> dict:
+def subject_choices(current_subjects: list[str], session_subject: str = "") -> list[str]:
+    """The subjects a session can be given: the student's current ones, plus the one the
+    session already has (it may since have been unticked or removed from the list)."""
+    extra = [session_subject] if session_subject and session_subject not in current_subjects \
+        else []
+    return [*current_subjects, *extra]
+
+
+def _validate_meeting(v: dict, choices: list[str] = ()) -> dict:
     v["meeting_at"] = normalize_datetime(v["meeting_at"])
+    if len(choices) > 1 and not v.get("subject"):
+        raise ValueError("Choose the subject this session was for.")
     if v["duration_min"]:
         try:
             v["duration_min"] = int(float(v["duration_min"]))
@@ -337,8 +349,8 @@ class App(tk.Tk):
         self.meetings, self.meeting_preview = self._build_list_tab(
             "Sessions",
             [("when", "Date / time", 150), ("theirs", "Student's time", 130),
-             ("len", "Minutes", 70), ("status", "Status", 130), ("title", "Title / focus", 200),
-             ("summary", "Summary", 330)],
+             ("len", "Minutes", 70), ("status", "Status", 130), ("subject", "Subject", 120),
+             ("title", "Title / focus", 180), ("summary", "Summary", 280)],
             "summary", ("Log session", self._add_meeting), self._edit_meeting,
             self._delete_meeting, "AI summary & notes",
             extra=[("Write update…", lambda: self._write_update())])
@@ -770,7 +782,8 @@ class App(tk.Tk):
         rows = self.db.list_meetings(self.student_id)
         zone = self.db.get_student(self.student_id)["time_zone"]
         self.meetings.load([(m["id"], (m["meeting_at"], times.in_zone(m["meeting_at"], zone),
-                                       m["duration_min"], sessions.status(m), m["title"],
+                                       m["duration_min"], sessions.status(m), m["subject"],
+                                       m["title"],
                                        first_line(m["ai_summary"], 120)))
                             for m in rows])
         if self.meetings.selected_id() is None and rows:
@@ -795,10 +808,13 @@ class App(tk.Tk):
     def _add_meeting(self):
         if not self._require_student():
             return
-        dlg = FormDialog(self, "Log session", MEETING_FIELDS,
+        fields, choices = self._meeting_fields()
+        dlg = FormDialog(self, "Log session", fields,
                          initial={"meeting_at": times.today_at(config.get_meeting_time()),
-                                  "duration_min": 60},
-                         validate=_validate_meeting)
+                                  "duration_min": 60,
+                                  # one subject: it's that one; several: the tutor chooses
+                                  "subject": choices[0] if len(choices) == 1 else ""},
+                         validate=lambda v: _validate_meeting(v, choices))
         if dlg.result:
             mid = self.db.add_meeting(self.student_id, **dlg.result)
             self.tabs.select(1)
@@ -810,12 +826,23 @@ class App(tk.Tk):
         mid = self.meetings.selected_id()
         if mid is None:
             return
-        dlg = FormDialog(self, "Edit session", MEETING_FIELDS,
-                         initial=dict(self.db.get_meeting(mid)), validate=_validate_meeting)
+        initial = dict(self.db.get_meeting(mid))
+        fields, choices = self._meeting_fields(initial["subject"] or "")
+        if not initial["subject"] and len(choices) == 1:
+            initial["subject"] = choices[0]
+        dlg = FormDialog(self, "Edit session", fields, initial=initial,
+                         validate=lambda v: _validate_meeting(v, choices))
         if dlg.result:
             self.db.update_meeting(mid, **dlg.result)
             self._load_meetings()
             self._after_change()
+
+    def _meeting_fields(self, session_subject: str = ""):
+        """The session form for this student, and the subjects it offers."""
+        choices = subject_choices(self.db.get_student_subjects(self.student_id), session_subject)
+        fields = [dict(f, options=choices) if f["key"] == "subject" else f
+                  for f in MEETING_FIELDS]
+        return fields, choices
 
     def _write_update(self):
         if self._require_student():

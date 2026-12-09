@@ -29,7 +29,7 @@ It runs on Windows and macOS. See README.md for features and how to run it.
 
 ## Testing
 
-Run from the project folder (verified 2026-12-09 on macOS, Python 3.14.6: 241 tests pass and 2 are skipped in
+Run from the project folder (verified 2026-12-09 on macOS, Python 3.14.6: 246 tests pass and 2 are skipped in
 about twelve seconds, mostly the Mac launcher tests; no window appears):
 
 ```
@@ -54,7 +54,7 @@ runs only on GitHub's Windows machines.
 - `tests/test_app_hidden.py` builds the main window hidden, switches off the start-up prompt
   (`App._startup`), and never calls `update()` or `mainloop()`. It fills in forms by script (`run_forms`)
   with `wait_window` replaced, so they stay hidden too.
-- `V5_TABLES` to `V10_TABLES` in `tests/test_upgrades.py` are frozen copies of those versions'
+- `V5_TABLES` to `V11_TABLES` in `tests/test_upgrades.py` are frozen copies of those versions'
   tables. Do not edit them when the schema changes; they stand in for data folders that already
   exist. Add a new frozen copy instead.
 

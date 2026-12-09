@@ -57,7 +57,8 @@ class UpdateWindow(tk.Toplevel):
         for s in sorted(all_sessions, key=lambda s: s["meeting_at"] or "", reverse=True):
             flags = [w for w in ("new since last update" if s["id"] in new else "",
                                  sessions.status(s).lower()) if w]
-            label = notes_pdf.session_label(s) + (f" — {s['title']}" if s["title"] else "")
+            label = notes_pdf.session_label(s) + "".join(
+                f" — {x}" for x in (s["subject"], s["title"]) if x)
             var = tk.BooleanVar(value=s["id"] in new)
             ttk.Checkbutton(listing, variable=var, text=label + (
                 f"   [{', '.join(flags)}]" if flags else "")).pack(anchor="w")

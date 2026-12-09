@@ -97,6 +97,11 @@ CREATE TABLE updates (id INTEGER PRIMARY KEY AUTOINCREMENT,
     recipients TEXT DEFAULT '', meeting_ids TEXT DEFAULT '', pdf_file TEXT DEFAULT '');
 """
 
+# What version 11 added (frozen 2026-12-09). DO NOT edit, for the same reason.
+V11_TABLES = V10_TABLES + """
+ALTER TABLE meetings ADD COLUMN subject TEXT DEFAULT '';
+"""
+
 # The earliest shape the upgrade code knows about: before graduation dates,
 # sections, homework/session logging, subjects and plans existed.
 EARLIEST_TABLES = """
@@ -164,6 +169,34 @@ class Upgrades(TempFolderCase):
         upgraded = self.open_db(self.make_old_folder(V10_TABLES))
         self.assertEqual(shape(upgraded.conn), self.fresh_shape())
 
+    def test_version_11_folder_ends_up_identical_to_a_new_one(self):
+        """Catches: the same mistake for folders made since sessions got subjects."""
+        upgraded = self.open_db(self.make_old_folder(V11_TABLES))
+        self.assertEqual(shape(upgraded.conn), self.fresh_shape())
+
+    def test_upgrade_gives_one_subject_students_sessions_that_subject_once(self):
+        """Catches: old sessions of a one-subject student left without it; a student
+        with several subjects (or none) getting a guessed one; or the fill-in running
+        again later, overwriting a subject the tutor cleared or changed."""
+        folder = self.make_old_folder(V10_TABLES, """
+            INSERT INTO students (id, name, created_at) VALUES (1, 'One', 'x'), (2, 'Two', 'x'),
+                (3, 'None', 'x');
+            INSERT INTO subjects (id, name) VALUES (1, 'Subject A'), (2, 'Subject B');
+            INSERT INTO student_subjects VALUES (1, 1), (2, 1), (2, 2);
+            INSERT INTO meetings (student_id, meeting_at, created_at) VALUES
+                (1, '2026-11-01 16:00', 'x'), (1, '2026-11-08 16:00', 'x'),
+                (2, '2026-11-01 16:00', 'x'), (3, '2026-11-01 16:00', 'x');
+        """)
+        db = self.open_db(folder)
+        got = [tuple(r) for r in db.conn.execute("SELECT student_id, subject FROM meetings ORDER BY id")]
+        self.assertEqual(got, [(1, "Subject A"), (1, "Subject A"), (2, ""), (3, "")])
+        db.conn.execute("UPDATE meetings SET subject = '' WHERE id = 1")
+        db.conn.commit()
+        db.close()
+        again = self.open_db(folder)
+        self.assertEqual(again.get_meeting(1)["subject"], "")
+        self.assertEqual(again.get_meeting(2)["subject"], "Subject A")   # the fill-in was saved
+
     def test_upgrade_keeps_old_text_and_adds_no_formatting(self):
         """Catches: the upgrade to formatted text changing or losing saved summaries."""
         folder = self.make_old_folder(V8_TABLES, """
@@ -207,11 +240,11 @@ class Upgrades(TempFolderCase):
         """Catches: changing the tables without bumping SCHEMA_VERSION."""
         conn = sqlite3.connect(":memory:")
         self.addCleanup(conn.close)
-        conn.executescript(V10_TABLES)
+        conn.executescript(V11_TABLES)
         if shape(conn) != self.fresh_shape():
-            self.assertGreater(dbm.SCHEMA_VERSION, 10)
+            self.assertGreater(dbm.SCHEMA_VERSION, 11)
         else:
-            self.assertEqual(dbm.SCHEMA_VERSION, 10)
+            self.assertEqual(dbm.SCHEMA_VERSION, 11)
 
     def test_data_from_a_newer_version_is_refused_untouched(self):
         """Catches: a computer that hasn't been updated opening newer data, where it would

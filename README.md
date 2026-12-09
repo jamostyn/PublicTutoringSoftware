@@ -165,7 +165,10 @@ Control-click.
   a student's New/Edit form; *Edit list…* there (or **Student → Edit tag list…**) adds, renames,
   reorders or deletes them. The second box under the search bar shows only students with one tag.
 - **Sessions tab**: *+ Log session* (Ctrl+M). Paste the AI summary with *Paste from clipboard*.
-  Double-click a session to edit it. The *Status* column says **Upcoming** for a session that
+  Double-click a session to edit it. A session's **Subject** is filled in for you when the
+  student has one subject; with several, you choose (the form won't save without one).
+  Unticking a subject on a student only means they no longer take it: past sessions keep it.
+  The *Status* column says **Upcoming** for a session that
   hasn't started and **Needs AI summary** once a session ended over two hours ago with no summary.
 - **Write update** (Sessions tab, or **Student → Write update…**): tick the sessions to include
   (those since your last update start ticked), tick who it goes to, and write your update in
@@ -176,8 +179,8 @@ Control-click.
   Pick which template to use in the window. Write templates in **File → Update email
   templates…** (or *Edit templates…* in the window): add as many as you like, each with a name.
   Buttons insert the slots that get filled in for each email: `[Preferred name]` (first name if
-  none), `[First name]`, `[Last name]`, `[Full name]`, `[Sessions]` (e.g. "Dec 1 (Algebra) and
-  Dec 8 (Geometry)") and `[My update]`. Templates are kept in your data folder, not with the
+  none), `[First name]`, `[Last name]`, `[Full name]`, `[Sessions]` (the dates, each with the session's
+  subject, e.g. "Dec 1 (Subject A) and Dec 8 (Subject B)") and `[My update]`. Templates are kept in your data folder, not with the
   program, so they never reach GitHub.
 - **Parent Messages tab**: *+ Log message* (Ctrl+P). The *To* box suggests the names,
   emails and phones of the student's contacts.

@@ -45,7 +45,7 @@ A missing or unreadable file is treated as a first run.
 ## Database tables
 
 Defined in `SCHEMA` in `db.py`. `PRAGMA user_version` is set to
-`SCHEMA_VERSION` (currently 10) on every open. If the file's number is higher
+`SCHEMA_VERSION` (currently 11) on every open. If the file's number is higher
 than the app's, the app refuses to open it (`db.NewerData`) before touching anything.
 Copies of the app from before 2026-12-07 don't check.
 
@@ -56,7 +56,7 @@ relies on `PRAGMA foreign_keys = ON` being set at connect time.
 |---|---|---|
 | `students` | a student | `preferred_name` (optional); `grad_date` (see formats below); `time_zone` (optional, a standard name such as `America/New_York`); `active` 1/0. Legacy, kept so nothing is lost but never written: `grade`, `school`, `parent_name`, `parent_email`, `parent_phone`, `notes` (old notes still show on the Overview tab) |
 | `contacts` | someone to contact about a student | `relationship`: free text, the form offers `contacts.RELATIONSHIPS`; `contacts.SELF` ("Student themself") means the student, whose `name` may be blank; `email`, `phone` |
-| `meetings` | a logged session (the app calls meetings "sessions"; the code keeps the old name) | `meeting_at`, `duration_min` (may be empty), `ai_summary`, `notes`; `ai_summary_rich`, `notes_rich` (their formatting, since version 9; see below) |
+| `meetings` | a logged session (the app calls meetings "sessions"; the code keeps the old name) | `meeting_at`, `duration_min` (may be empty), `ai_summary`, `notes`; `ai_summary_rich`, `notes_rich` (their formatting, since version 9; see below); `subject` (since version 11): the subject's name as text, so unticking a subject on the student or deleting it from the list leaves past sessions as they were; renaming a subject renames it here too (`Database.rename_name`) |
 | `messages` | a logged parent message | `sent_at`, `channel` (free text; the form offers `app.CHANNELS`), `recipient`, `subject`, `body`; `body_rich` (its formatting, since version 9) |
 | `problem_sets` | a curriculum, usually one uploaded file | `source_file`: path relative to the data folder, forward slashes |
 | `problems` | one assignment or problem in a set | `section`, `topic`, `number` (the assignment name, e.g. "Hard 2"), `difficulty`, `prompt`, `answer` |
@@ -113,6 +113,10 @@ exist before, the version 6 conversion → stamp `user_version`.
 `_fill_offsets()` gives every time without a `utc_offset` (saved before version 7, or
 since by an older copy of the app) the offset this computer's zone had on that date.
 The stored time itself is not changed.
+
+When `_migrate()` adds `meetings.subject` (version 11, once per data folder),
+`_fill_session_subjects()` gives every session without a subject the student's subject if the
+student has exactly one ticked; sessions of students with several or none stay blank.
 
 The version 6 conversion runs once per data folder:
 - a student's old parent name / email / phone become one contact with the

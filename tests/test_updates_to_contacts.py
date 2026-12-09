@@ -18,9 +18,9 @@ from tests.helpers import TempFolderCase
 NOW = datetime(2026, 12, 9, 20, 0)
 
 
-def session(at, minutes=60, summary="", sid=1, title="Made-up focus", rich=""):
+def session(at, minutes=60, summary="", sid=1, title="Made-up focus", rich="", subject=""):
     return {"id": sid, "meeting_at": at, "duration_min": minutes, "ai_summary": summary,
-            "ai_summary_rich": rich, "title": title}
+            "ai_summary_rich": rich, "title": title, "subject": subject}
 
 
 class Flags(unittest.TestCase):
@@ -65,13 +65,13 @@ class EmailText(unittest.TestCase):
     def test_every_slot_is_filled_whatever_its_capitals(self):
         """Catches: a slot left as typed ([first name] vs [First name]), the wrong part
         of the name in a slot, or other text in square brackets being changed."""
-        rows = [session("2026-12-08 17:00", title="Quadratics"), session("2026-12-01 17:00", title="")]
+        rows = [session("2026-12-08 17:00", subject="Subject B"), session("2026-12-01 17:00")]
         values = email_templates.slot_values(STUDENT, rows, "  My own words.  ", NOW)
         text = email_templates.fill(
             "[preferred name]/[First name]/[LAST NAME]/[Full name] ([Sessions])\n\n"
             "[My update]\n\n[see attached]", values)
         self.assertEqual(text, "Annie/Ana/Maria Example/Ana Maria Example "
-                               "(Dec 1 and Dec 8 (Quadratics))\n\nMy own words.\n\n[see attached]")
+                               "(Dec 1 and Dec 8 (Subject B))\n\nMy own words.\n\n[see attached]")
 
     def test_preferred_name_falls_back_to_the_first_name(self):
         """Catches: an empty slot (\"Hi ,\") for a student with no preferred name."""
@@ -81,12 +81,14 @@ class EmailText(unittest.TestCase):
 
     def test_session_dates_read_naturally(self):
         """Catches: sessions listed newest first, a missing 'and', the year shown for
-        this year's dates (or missing for last year's), or empty brackets."""
-        rows = [session("2026-12-08 17:00", title="Geometry"), session("2025-12-30 17:00", title=" "),
-                session("2026-12-01 17:00", title="Algebra")]
+        this year's dates (or missing for last year's), empty brackets, or the focus
+        shown where the owner asked for the session's subject."""
+        rows = [session("2026-12-08 17:00", subject="Subject B"),
+                session("2025-12-30 17:00", subject=" "),
+                session("2026-12-01 17:00", subject="Subject A", title="Not this")]
         self.assertEqual(email_templates.session_dates(rows, NOW),
-                         "Dec 30, 2025, Dec 1 (Algebra) and Dec 8 (Geometry)")
-        self.assertEqual(email_templates.session_dates(rows[:1], NOW), "Dec 8 (Geometry)")
+                         "Dec 30, 2025, Dec 1 (Subject A) and Dec 8 (Subject B)")
+        self.assertEqual(email_templates.session_dates(rows[:1], NOW), "Dec 8 (Subject B)")
 
     def test_without_an_update_slot_the_update_goes_in_the_middle(self):
         """Catches: the update dropped, or added at the very start or end, when a
@@ -194,7 +196,8 @@ class NotesPdf(unittest.TestCase):
         one after a session that takes several pages), sessions out of date order, or
         two sessions sharing a page."""
         long = "\n".join(f"Line {i}" for i in range(150))
-        rows = [session("2026-12-08 17:00", summary="Short", sid=2, title="Second"),
+        rows = [session("2026-12-08 17:00", summary="Short", sid=2, title="Second",
+                        subject="Subject B"),
                 session("2026-12-01 17:00", summary=long, sid=1, title="First"),
                 session("2026-12-09 17:00", summary="", sid=3, title="Third")]
         doc = notes_pdf.build("Made-up Ana", rows, NOW)
@@ -208,6 +211,8 @@ class NotesPdf(unittest.TestCase):
             self.assertIn(f"(page {target + 1})", contents)
         self.assertLess(contents.index("First"), contents.index("Second"))
         self.assertIn("Session 1 of 3", page_text(doc, targets[0]))
+        self.assertIn("Subject B  —  Second", contents)             # subject in the contents
+        self.assertIn("(Subject B · Second · 60 minutes)", page_text(doc, targets[1]))
         self.assertIn("No AI summary saved", page_text(doc, targets[2]))
         self.assertIn("Page 2 of", page_text(doc, 1))
 
@@ -238,6 +243,31 @@ class NotesPdf(unittest.TestCase):
             out = subprocess.run(["osascript", "-l", "JavaScript", "-e", script, str(path)],
                                  capture_output=True, text=True, timeout=30)
         self.assertEqual(out.stdout.strip(), "3,2,2,2,true", out.stderr)
+
+
+class SessionSubjects(TempFolderCase):
+    def test_renaming_a_subject_renames_it_on_sessions_but_removing_keeps_them(self):
+        """Catches: a renamed subject leaving sessions under the old name, or unticking
+        or deleting a subject wiping it from past sessions."""
+        db = self.open_db()
+        sid = db.add_student(name="Made-up Ana")
+        a = db.add_subject("Subject A")
+        db.add_subject("Subject B")
+        db.set_student_subjects(sid, ["Subject A", "Subject B"])
+        m1 = db.add_meeting(sid, meeting_at="2026-12-01 17:00", subject="Subject A")
+        m2 = db.add_meeting(sid, meeting_at="2026-12-02 17:00", subject="Subject B")
+        db.rename_name("subject", a, "Subject A2")
+        self.assertEqual(db.get_meeting(m1)["subject"], "Subject A2")
+        db.set_student_subjects(sid, ["Subject A2"])
+        db.delete_name("subject", next(r["id"] for r in db.list_subjects() if r["name"] == "Subject B"))
+        self.assertEqual(db.get_meeting(m2)["subject"], "Subject B")
+
+    def test_a_session_can_keep_a_subject_the_student_no_longer_takes(self):
+        """Catches: editing an old session forcing it onto a current subject."""
+        from student_organizer.app import subject_choices
+        self.assertEqual(subject_choices(["Subject A"], "Old subject"), ["Subject A", "Old subject"])
+        self.assertEqual(subject_choices(["Subject A"], "Subject A"), ["Subject A"])
+        self.assertEqual(subject_choices([], ""), [])
 
 
 class Stored(TempFolderCase):

@@ -50,7 +50,7 @@ class HiddenApp(unittest.TestCase):
             {"relationship": SELF, "email": "ana@example.com"},
             {"relationship": "Mother", "name": "Pat", "email": "pat@example.com"}])
         db.add_meeting(cls.sid, meeting_at="2026-11-15 16:30", duration_min=90,
-                       title="Algebra", ai_summary="made-up summary")
+                       title="Algebra", ai_summary="made-up summary", subject="Subject A")
         db.add_message(cls.sid, sent_at="2026-11-16 10:00", recipient="Pat",
                        channel="Email", subject="Update", body="made-up message")
 
@@ -343,14 +343,16 @@ class HiddenApp(unittest.TestCase):
             self.app._after_change()
 
     def test_sessions_tab_flags_upcoming_and_missing_summaries(self):
-        """Catches: the Status column missing, or showing the wrong flag."""
+        """Catches: the Status or Subject column missing, or the wrong flag shown."""
         soon = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d %H:%M")
         future = self.db.add_meeting(self.sid, meeting_at=soon, title="Planned")
-        past = self.db.add_meeting(self.sid, meeting_at="2026-01-05 16:00", title="Old")
+        past = self.db.add_meeting(self.sid, meeting_at="2026-01-05 16:00", title="Old",
+                                   subject="Subject A")
         try:
             self.app._load_meetings()
             status = {i: self.app.meetings.tree.set(str(i), "status") for i in (future, past)}
             self.assertEqual(status, {future: "Upcoming", past: "Needs AI summary"})
+            self.assertEqual(self.app.meetings.tree.set(str(past), "subject"), "Subject A")
         finally:
             self.db.delete_meeting(future)
             self.db.delete_meeting(past)
@@ -377,7 +379,7 @@ class HiddenApp(unittest.TestCase):
             win.write()
             self.assertEqual(win.to_var.get(), "pat@example.com")
             email = win.email_box.get()
-            self.assertEqual(email, "Hi,\n\nNews about Annie (Nov 15 (Algebra)).\n\n"
+            self.assertEqual(email, "Hi,\n\nNews about Annie (Nov 15 (Subject A)).\n\n"
                                     "Made-up progress words.\n\nBye")
             self.assertEqual(win.pdf_path.parent, self.tmp / "data" / "updates" / "Made-up Ana")
             self.assertTrue(win.pdf_path.read_bytes().startswith(b"%PDF"))
@@ -448,6 +450,63 @@ class HiddenApp(unittest.TestCase):
             if win.winfo_exists():
                 win.destroy()
             self.db.set_templates([])
+
+    def test_session_subject_is_automatic_with_one_and_chosen_with_several(self):
+        """Catches: a one-subject student's session not getting that subject; a session
+        saved with no subject when the student has several; or an edited session
+        losing a subject the student no longer takes."""
+        before = {m["id"] for m in self.db.list_meetings(self.sid)}
+        seen = {}
+
+        def log_one(form):
+            seen["one"] = form._widgets["subject"][1].get()
+            form._ok()
+
+        def log_two(form):
+            self.assertEqual(form._widgets["subject"][1].get(), "")
+            with mock.patch("student_organizer.widgets.messagebox") as box:
+                form._ok()                             # no subject chosen: refused
+            box.showerror.assert_called_once()
+            self.assertTrue(form.winfo_exists())
+            form._widgets["subject"][1].set("Subject B")
+            form._ok()
+
+        def edit_later(form):
+            seen["offered"] = list(self.combo_of(form, "subject")["values"])
+            seen["kept"] = form._widgets["subject"][1].get()
+            form._ok()
+        self.db.add_subject("Subject B")
+        try:
+            self.run_forms(self.app._add_meeting, log_one)
+            self.assertEqual(seen["one"], "Subject A")
+            self.db.set_student_subjects(self.sid, ["Subject A", "Subject B"])
+            self.run_forms(self.app._add_meeting, log_two)
+            new = {m["subject"] for m in self.db.list_meetings(self.sid) if m["id"] not in before}
+            self.assertEqual(new, {"Subject A", "Subject B"})
+            # Subject B unticked: its session keeps it, and editing still offers it.
+            self.db.set_student_subjects(self.sid, ["Subject A"])
+            b = next(m for m in self.db.list_meetings(self.sid) if m["subject"] == "Subject B")
+            self.app._load_meetings()
+            self.app.meetings.select(b["id"])
+            self.run_forms(self.app._edit_meeting, edit_later)
+            self.assertEqual((seen["kept"], seen["offered"]), ("Subject B", ["Subject A", "Subject B"]))
+            self.assertEqual(self.db.get_meeting(b["id"])["subject"], "Subject B")
+        finally:
+            for m in self.db.list_meetings(self.sid):
+                if m["id"] not in before:
+                    self.db.delete_meeting(m["id"])
+            self.db.set_student_subjects(self.sid, ["Subject A"])
+            self.db.delete_name("subject", next(r["id"] for r in self.db.list_subjects()
+                                                if r["name"] == "Subject B"))
+            self.app._load_meetings()
+            self.app._after_change()
+
+    @staticmethod
+    def combo_of(form, key):
+        """The combobox widget showing a form's ``key``."""
+        var = form._widgets[key][1]
+        return next(w for w in form.winfo_children()[0].winfo_children()
+                    if w.winfo_class() == "TCombobox" and str(w.cget("textvariable")) == str(var))
 
     def refuse_bad_times(self, form, field, errors_from):
         """Bad times must be refused with the form open and the text untouched."""

@@ -30,7 +30,7 @@ it has not been guessed.
 | Assumed session length | 60 minutes | `sessions.DEFAULT_LENGTH_MIN` | For a session logged with no length, to find when it ended; matches the new-session default |
 | Address separator | `; ` | `contacts.ADDRESS_SEPARATOR` | What Outlook puts between addresses, so a pasted line splits into separate recipients |
 | Notes PDF page | US Letter, 3/4 inch margins, body 10.5 pt | `pdf.PAGE_W`/`PAGE_H`, `notes_pdf.MARGIN`, `BODY_PT` | Letter is the US paper size; summaries keep their own sizes |
-| Database version | 10 | `db.SCHEMA_VERSION` | Bump on every table change (see `CHANGE_PROTOCOL.md`) |
+| Database version | 11 | `db.SCHEMA_VERSION` | Bump on every table change (see `CHANGE_PROTOCOL.md`) |
 | Formatted text sizes | 6–72 pt; A+/A− steps 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72 | `richtext.MIN_SIZE`, `MAX_SIZE`, `SIZE_STEPS` | Sizes as on Windows (10 = body); the box adds the Mac shift. Steps are the usual word-processor list |
 | Largest pasted space above/below a paragraph | 72 pt | `richtext.MAX_SPACE` | Stops a broken page from pushing text far apart |
 | List indent | 18 pt per level, wrapped lines 10 pt further | `rich_box.INDENT_PT`, `HANGING_PT` | Wrapped lines of a bullet line up after the bullet |

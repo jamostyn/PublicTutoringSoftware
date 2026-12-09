@@ -20,7 +20,7 @@ SLOTS = [
     ("First name", "the first word of the student's name"),
     ("Last name", "the rest of the student's name"),
     ("Full name", "the student's whole name"),
-    ("Sessions", "the included sessions' dates, each with its focus in brackets"),
+    ("Sessions", "the included sessions' dates, each with its subject in brackets"),
     (UPDATE, "what you write in the Write update window"),
 ]
 # Offered until the tutor saves their own; made-up wording, no one's real template.
@@ -39,8 +39,8 @@ def names(student) -> dict[str, str]:
 
 
 def session_dates(rows, today: datetime | None = None) -> str:
-    """'Dec 1 (Algebra), Dec 8 (Geometry) and Dec 9': oldest first; the year only when
-    it isn't this year; the focus in brackets when there is one."""
+    """'Dec 1 (Subject A), Dec 8 (Subject B) and Dec 9': oldest first; the year only
+    when it isn't this year; the session's subject in brackets when it has one."""
     today = today or datetime.now()
     items = []
     for s in sorted(rows, key=lambda s: s["meeting_at"] or ""):
@@ -49,8 +49,8 @@ def session_dates(rows, today: datetime | None = None) -> str:
             date = f"{when:%b} {when.day}" + (f", {when.year}" if when.year != today.year else "")
         except (TypeError, ValueError):
             date = s["meeting_at"] or "?"
-        title = (s["title"] or "").strip()
-        items.append(f"{date} ({title})" if title else date)
+        subject = (s["subject"] or "").strip()
+        items.append(f"{date} ({subject})" if subject else date)
     if len(items) <= 1:
         return "".join(items)
     return ", ".join(items[:-1]) + " and " + items[-1]

@@ -288,3 +288,22 @@ New agreements: the starting template uses only slots in `SLOTS` →
 Proof: 14 planted bugs, 14 caught.
 Left for the sweep: renaming a slot in `SLOTS` would leave saved templates with the old name
 (they would show it as typed); the templates window can't reorder templates.
+
+## 2026-12-09 — A subject on every session   [commit: the one that adds meetings.subject]
+What: sessions have a Subject (schema version 11, `meetings.subject`, the name as text). The
+session form offers the student's ticked subjects: with one it is filled in; with several the form
+refuses to save until one is chosen; editing a session also offers the subject it already has
+(it may since have been unticked or deleted). Unticking or deleting a subject leaves past sessions
+alone; renaming one renames it on sessions. On upgrade, sessions with no subject get the student's
+subject if they have exactly one (once; others stay blank). The Sessions tab has a Subject
+column; the Write update session list, the notes PDF (contents, headings, bookmarks) and the
+`[Sessions]` slot show each session's subject (the slot used the focus before).
+Touched: `db.py`, `app.py` (`subject_choices`, `_meeting_fields`), `email_templates.py`,
+`email_update.py`, `notes_pdf.py`, tests (`test_upgrades.py` V11, `test_app_hidden.py`,
+`test_updates_to_contacts.py`), `README.md`, `CLAUDE.md`, `docs/`.
+New agreements: session subject names vs the subject list (renames) → `Database.rename_name`,
+tested in `tests/test_updates_to_contacts.py::SessionSubjects`.
+Proof: 11 planted bugs; 10 caught at first, the missed one (Sessions tab not showing the
+subject) now caught by `test_sessions_tab_flags_upcoming_and_missing_summaries`.
+Left for the sweep: renaming a subject to a spelling that differs only in capitals from an old
+session's deleted subject would merge them; not worth guarding.
