@@ -88,3 +88,13 @@ attempt columns `score`, `time_spent_min`, `student_answer`; "Segoe UI"
 named in `app._style` instead of `compat.py`; three read-only SQL statements
 outside `db.py`; the 80% line written four times.
 Will touch: those files; no behaviour change intended.
+
+## Notes PDF: letters beyond Western European
+Status: idea
+Origin: 2026-12-09 — Write update's PDF uses the fonts every PDF reader has built in, which hold
+only Western European letters.
+Decided so far: common symbols are swapped for close stand-ins (`pdf._SWAPS`, e.g. ≥ → >=);
+anything else (Greek beyond a few letters, Chinese, emoji, most maths signs) shows as '?'.
+Blocked on: whether real summaries hit this. The fix is embedding a system font (Arial is on both
+Windows and Mac), which means reading TrueType files with the standard library.
+Will touch: `pdf.py`, `tests/test_updates_to_contacts.py`.

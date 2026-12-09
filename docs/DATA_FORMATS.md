@@ -17,9 +17,11 @@ constants at the top of `student_organizer/db.py`.
 | `organizer.db` | The SQLite database: everything about students | `DB_FILENAME` |
 | `problem_files/` | A copy of every uploaded problem file | `PROBLEM_FILES_DIR` |
 | `in-use.json` | While the app has the folder open: `computer` (network name), `since` (UTC, ISO 8601), `token`. Removed on closing, unless another computer has replaced it. A note from another computer makes the app ask before opening. | `in_use.NOTE` |
+| `updates/<student name>/YYYY-MM-DD update.pdf` | The notes PDF of each update written (`(2)`, `(3)`… for more than one a day). Characters not allowed in folder names become `_` (`Database.updates_folder`) | `UPDATES_DIR` |
+| `update_template.txt` | The update email's wording (UTF-8): `BLANK` = the student's name, `[UPDATE]` = the tutor's update (`email_update.NAME_MARK`, `UPDATE_MARK`). Missing means `email_update.DEFAULT_TEMPLATE` | `TEMPLATE_FILENAME` |
 | `backups/organizer-YYYYMMDD-HHMMSS.db` | Copy of the database made each time an existing database is opened, before any upgrade. Newest 15 kept. | `BACKUPS_DIR`, `MAX_BACKUPS` |
 
-`.gitignore` blocks `*.db`, `problem_files/` and `backups/` so student data
+`.gitignore` blocks `*.db`, `problem_files/`, `backups/`, `updates/` and the template so student data
 cannot be committed by accident (guarded by a test).
 
 ## Settings file
@@ -43,7 +45,7 @@ A missing or unreadable file is treated as a first run.
 ## Database tables
 
 Defined in `SCHEMA` in `db.py`. `PRAGMA user_version` is set to
-`SCHEMA_VERSION` (currently 9) on every open. If the file's number is higher
+`SCHEMA_VERSION` (currently 10) on every open. If the file's number is higher
 than the app's, the app refuses to open it (`db.NewerData`) before touching anything.
 Copies of the app from before 2026-12-07 don't check.
 
@@ -63,6 +65,7 @@ relies on `PRAGMA foreign_keys = ON` being set at connect time.
 | `student_subjects` | "this student takes this subject" | — |
 | `tags` | a tag on the editable list (since version 8) | `name` unique ignoring capitals; `position` = list order |
 | `student_tags` | "this student has this tag" | — |
+| `updates` | an update written to a student's contacts (since version 10) | `created_at` (a time, with `utc_offset`); `body` (the finished email); `recipients` (`; `-separated); `meeting_ids` (comma-separated session ids in the PDF); `pdf_file` (relative to the data folder). The newest one decides which sessions start ticked next time |
 | `plan_items` | an assignment queued in Up next | `kind` ('Session' or 'Homework'), `position`, `done_attempt_id` (empty = still open) |
 
 Formatted text (`*_rich` columns, `richtext.dump` / `load`): the plain text stays in its own

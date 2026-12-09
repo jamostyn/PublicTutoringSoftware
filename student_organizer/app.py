@@ -7,11 +7,12 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__, config, in_use, richtext, times, updates
+from . import __version__, config, in_use, richtext, sessions, times, updates
 from .compat import (ACCENT, FILE_MANAGER, IS_MAC, IS_WIN, MOD_KEY, MOD_LABEL, MUTED,
                      RIGHT_CLICK_EVENTS, TEXT_FG, enable_dpi_awareness, open_path,
                      refresh_timezone, resource_path, set_window_icon, ui_font)
 from .contacts import as_dicts, contacts_field, describe_contact, recipients
+from .email_update import TemplateDialog, UpdateWindow
 from .datepicker import DateTimeField
 from .db import Database, NewerData
 from .practice import CompletionDialog, ProblemLibrary, assignment_label, result_text, score_of
@@ -157,6 +158,7 @@ class App(tk.Tk):
         menubar = tk.Menu(self, tearoff=False)
         filem = tk.Menu(menubar, tearoff=False)
         filem.add_command(label="Settings…", command=self._open_settings)
+        filem.add_command(label="Update email template…", command=self._edit_template)
         filem.add_command(label="Change data folder…", command=self._choose_folder)
         filem.add_command(label=f"Open data folder in {FILE_MANAGER}", command=self._open_folder)
         filem.add_separator()
@@ -174,6 +176,7 @@ class App(tk.Tk):
                              accelerator=f"{MOD_LABEL}+M")
         studentm.add_command(label="Log parent message…", command=lambda: self._add_message(),
                              accelerator=f"{MOD_LABEL}+P")
+        studentm.add_command(label="Write update…", command=lambda: self._write_update())
         studentm.add_command(label="Log assignment completion…",
                              command=lambda: (self.tabs.select(3), self._log_completion()))
         studentm.add_separator()
@@ -305,7 +308,8 @@ class App(tk.Tk):
         self.overview_summary = RichText(tab, height=8, readonly=True)
         self.overview_summary.pack(fill="both", expand=True)
 
-    def _build_list_tab(self, title, columns, stretch, add, edit, delete, preview_label):
+    def _build_list_tab(self, title, columns, stretch, add, edit, delete, preview_label,
+                        extra=()):
         tab = ttk.Frame(self.tabs, padding=12)
         self.tabs.add(tab, text=title)
         bar = ttk.Frame(tab)
@@ -313,6 +317,8 @@ class App(tk.Tk):
         ttk.Button(bar, text=f"+ {add[0]}", command=add[1]).pack(side="left")
         ttk.Button(bar, text="Edit", command=edit).pack(side="left", padx=4)
         ttk.Button(bar, text="Delete", command=delete).pack(side="left")
+        for label, command in extra:            # e.g. Write update on the Sessions tab
+            ttk.Button(bar, text=label, command=command).pack(side="left", padx=(12, 0))
         paned = ttk.PanedWindow(tab, orient="vertical")
         paned.pack(fill="both", expand=True)
         table = Table(paned, columns, height=8, stretch_col=stretch)
@@ -330,10 +336,11 @@ class App(tk.Tk):
         self.meetings, self.meeting_preview = self._build_list_tab(
             "Sessions",
             [("when", "Date / time", 150), ("theirs", "Student's time", 130),
-             ("len", "Minutes", 70), ("title", "Title / focus", 220),
-             ("summary", "Summary", 350)],
+             ("len", "Minutes", 70), ("status", "Status", 130), ("title", "Title / focus", 200),
+             ("summary", "Summary", 330)],
             "summary", ("Log session", self._add_meeting), self._edit_meeting,
-            self._delete_meeting, "AI summary & notes")
+            self._delete_meeting, "AI summary & notes",
+            extra=[("Write update…", lambda: self._write_update())])
         self.meetings.bind_select(self._preview_meeting)
 
     def _build_messages_tab(self):
@@ -762,7 +769,7 @@ class App(tk.Tk):
         rows = self.db.list_meetings(self.student_id)
         zone = self.db.get_student(self.student_id)["time_zone"]
         self.meetings.load([(m["id"], (m["meeting_at"], times.in_zone(m["meeting_at"], zone),
-                                       m["duration_min"], m["title"],
+                                       m["duration_min"], sessions.status(m), m["title"],
                                        first_line(m["ai_summary"], 120)))
                             for m in rows])
         if self.meetings.selected_id() is None and rows:
@@ -776,8 +783,9 @@ class App(tk.Tk):
             return
         m = self.db.get_meeting(mid)
         runs = (richtext.load(m["ai_summary_rich"], m["ai_summary"]) or
-                [(m["ai_summary"] or "(no AI summary yet — double-click the session to add one)",
-                  ())])
+                [(m["ai_summary"] or ("(upcoming session)" if sessions.status(m) == sessions.UPCOMING
+                                      else "(no AI summary yet — double-click the session to "
+                                           "add one)"), ())])
         if m["notes"]:
             runs += [("\n\n— My notes —\n", ("font:::b",)),
                      *(richtext.load(m["notes_rich"], m["notes"]) or [(m["notes"], ())])]
@@ -807,6 +815,15 @@ class App(tk.Tk):
             self.db.update_meeting(mid, **dlg.result)
             self._load_meetings()
             self._after_change()
+
+    def _write_update(self):
+        if self._require_student():
+            UpdateWindow(self, self.db, self.student_id,
+                         on_done=lambda: (self._load_messages(), self._after_change()))
+
+    def _edit_template(self):
+        if self.db:
+            TemplateDialog(self, self.db)
 
     def _delete_meeting(self):
         mid = self.meetings.selected_id()

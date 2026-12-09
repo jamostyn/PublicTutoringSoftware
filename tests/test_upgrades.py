@@ -89,6 +89,14 @@ ALTER TABLE meetings ADD COLUMN notes_rich TEXT DEFAULT '';
 ALTER TABLE messages ADD COLUMN body_rich TEXT DEFAULT '';
 """
 
+# What version 10 added (frozen 2026-12-09). DO NOT edit, for the same reason.
+V10_TABLES = V9_TABLES + """
+CREATE TABLE updates (id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL, utc_offset INTEGER, body TEXT DEFAULT '',
+    recipients TEXT DEFAULT '', meeting_ids TEXT DEFAULT '', pdf_file TEXT DEFAULT '');
+"""
+
 # The earliest shape the upgrade code knows about: before graduation dates,
 # sections, homework/session logging, subjects and plans existed.
 EARLIEST_TABLES = """
@@ -151,6 +159,11 @@ class Upgrades(TempFolderCase):
         upgraded = self.open_db(self.make_old_folder(V9_TABLES))
         self.assertEqual(shape(upgraded.conn), self.fresh_shape())
 
+    def test_version_10_folder_ends_up_identical_to_a_new_one(self):
+        """Catches: the same mistake for folders made since updates were added."""
+        upgraded = self.open_db(self.make_old_folder(V10_TABLES))
+        self.assertEqual(shape(upgraded.conn), self.fresh_shape())
+
     def test_upgrade_keeps_old_text_and_adds_no_formatting(self):
         """Catches: the upgrade to formatted text changing or losing saved summaries."""
         folder = self.make_old_folder(V8_TABLES, """
@@ -194,11 +207,11 @@ class Upgrades(TempFolderCase):
         """Catches: changing the tables without bumping SCHEMA_VERSION."""
         conn = sqlite3.connect(":memory:")
         self.addCleanup(conn.close)
-        conn.executescript(V9_TABLES)
+        conn.executescript(V10_TABLES)
         if shape(conn) != self.fresh_shape():
-            self.assertGreater(dbm.SCHEMA_VERSION, 9)
+            self.assertGreater(dbm.SCHEMA_VERSION, 10)
         else:
-            self.assertEqual(dbm.SCHEMA_VERSION, 9)
+            self.assertEqual(dbm.SCHEMA_VERSION, 10)
 
     def test_data_from_a_newer_version_is_refused_untouched(self):
         """Catches: a computer that hasn't been updated opening newer data, where it would

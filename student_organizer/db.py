@@ -18,9 +18,11 @@ from .times import local_offset, now_str, to_local, to_utc
 DB_FILENAME = "organizer.db"
 PROBLEM_FILES_DIR = "problem_files"
 BACKUPS_DIR = "backups"
+UPDATES_DIR = "updates"                    # <data folder>/updates/<student>/<date> ... .pdf
+TEMPLATE_FILENAME = "update_template.txt"  # the update email's wording, kept with the data
 MAX_BACKUPS = 15
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS students (
@@ -155,6 +157,19 @@ CREATE TABLE IF NOT EXISTS plan_items (
 );
 CREATE INDEX IF NOT EXISTS idx_plan_student ON plan_items(student_id, kind, position);
 
+-- Updates written to a student's contacts (Write update): what was sent, to whom,
+-- which sessions' notes went in the PDF, and where the PDF is.
+CREATE TABLE IF NOT EXISTS updates (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id  INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL,
+    utc_offset  INTEGER,                    -- minutes, where it was written
+    body        TEXT DEFAULT '',            -- the finished email text
+    recipients  TEXT DEFAULT '',            -- addresses, as copied into the email
+    meeting_ids TEXT DEFAULT '',            -- sessions in the PDF, e.g. '4,7,9'
+    pdf_file    TEXT DEFAULT ''             -- path relative to the data folder
+);
+
 CREATE INDEX IF NOT EXISTS idx_meetings_student ON meetings(student_id, meeting_at);
 CREATE INDEX IF NOT EXISTS idx_messages_student ON messages(student_id, sent_at);
 CREATE INDEX IF NOT EXISTS idx_problems_set ON problems(set_id);
@@ -164,7 +179,7 @@ CREATE INDEX IF NOT EXISTS idx_attempts_student ON attempts(student_id, attempte
 # The time each table is about. It is stored as entered, next to the UTC offset it was
 # entered in (utc_offset); see times.py.
 TIMES = {"meetings": "meeting_at", "messages": "sent_at", "attempts": "attempted_at",
-         "plan_items": "created_at"}
+         "plan_items": "created_at", "updates": "created_at"}
 
 
 def _shown(table: str, alias: str = "") -> str:
@@ -457,6 +472,46 @@ class Database:
     def delete_meeting(self, mid: int) -> None:
         self._delete("meetings", mid)
 
+    # -- updates to contacts ----------------------------------------------
+    def list_updates(self, sid: int):
+        return self.conn.execute(
+            f"SELECT {_shown('updates')}, * FROM updates WHERE student_id = ? "
+            f"ORDER BY {_moment('updates')} DESC", (sid,)).fetchall()
+
+    def last_update_at(self, sid: int) -> str | None:
+        """When the student's last update was written (current zone), or None."""
+        rows = self.list_updates(sid)
+        return rows[0]["created_at"] if rows else None
+
+    def add_update(self, sid: int, body: str, recipients: str, meeting_ids, pdf_file: str) -> int:
+        return self._insert("updates", {
+            "student_id": sid, "created_at": now_str(), "body": body,
+            "recipients": recipients, "meeting_ids": ",".join(str(i) for i in meeting_ids),
+            "pdf_file": pdf_file})
+
+    def updates_folder(self, student_name: str) -> Path:
+        """<data folder>/updates/<student>/, made if missing. Characters that are not
+        allowed in a folder name on Windows or macOS become '_'."""
+        safe = "".join("_" if c in '<>:"/\\|?*' or ord(c) < 32 else c
+                       for c in student_name).strip(" .") or "Student"
+        folder = self.data_dir / UPDATES_DIR / safe
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def relative(self, path: Path) -> str:
+        """A path inside the data folder as stored: relative, forward slashes."""
+        return Path(path).relative_to(self.data_dir).as_posix()
+
+    def get_template(self) -> str | None:
+        """The update email template, or None if none has been saved yet."""
+        try:
+            return (self.data_dir / TEMPLATE_FILENAME).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+
+    def set_template(self, text: str) -> None:
+        (self.data_dir / TEMPLATE_FILENAME).write_text(text, encoding="utf-8")
+
     # -- parent messages --------------------------------------------------
     MESSAGE_FIELDS = ("sent_at", "recipient", "channel", "subject", "body", "body_rich")
 
@@ -512,7 +567,7 @@ class Database:
             dest = dest_dir / f"{src.stem} ({i}){src.suffix}"
             i += 1
         shutil.copy2(src, dest)
-        return dest.relative_to(self.data_dir).as_posix()
+        return self.relative(dest)
 
     def problem_file_path(self, relative: str) -> Path:
         """Full path of an uploaded file. Paths saved by older Windows versions

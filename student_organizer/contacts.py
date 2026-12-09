@@ -58,6 +58,20 @@ def recipients(contacts, student_name: str) -> list[str]:
     return out
 
 
+ADDRESS_SEPARATOR = "; "      # what Outlook puts between addresses in its To box
+
+
+def email_line(contacts) -> str:
+    """The contacts' email addresses as one line to paste into an email's To box,
+    each address once."""
+    seen: list[str] = []
+    for c in contacts:
+        email = (c["email"] or "").strip()
+        if email and email.lower() not in (s.lower() for s in seen):
+            seen.append(email)
+    return ADDRESS_SEPARATOR.join(seen)
+
+
 def edit_contact(parent, contact: dict | None = None) -> dict | None:
     """Open the contact form. Returns the contact, or None if cancelled."""
     dlg = FormDialog(parent, "Edit contact" if contact else "Add contact", CONTACT_FIELDS,

@@ -11,6 +11,8 @@ dist/
 *.sqlite
 problem_files/
 backups/
+updates/
+update_template.txt
 in-use.json
 settings.json
 *.csv

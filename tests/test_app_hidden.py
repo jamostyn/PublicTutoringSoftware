@@ -10,7 +10,7 @@ import shutil
 import tempfile
 import tkinter as tk
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -341,6 +341,78 @@ class HiddenApp(unittest.TestCase):
                     self.db.delete_meeting(m["id"])
             self.app._load_meetings()
             self.app._after_change()
+
+    def test_sessions_tab_flags_upcoming_and_missing_summaries(self):
+        """Catches: the Status column missing, or showing the wrong flag."""
+        soon = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d %H:%M")
+        future = self.db.add_meeting(self.sid, meeting_at=soon, title="Planned")
+        past = self.db.add_meeting(self.sid, meeting_at="2026-01-05 16:00", title="Old")
+        try:
+            self.app._load_meetings()
+            status = {i: self.app.meetings.tree.set(str(i), "status") for i in (future, past)}
+            self.assertEqual(status, {future: "Upcoming", past: "Needs AI summary"})
+        finally:
+            self.db.delete_meeting(future)
+            self.db.delete_meeting(past)
+            self.app._load_meetings()
+
+    def test_write_update_makes_the_email_pdf_and_record(self):
+        """Catches: the wrong sessions or contacts ticked to start with, the template's
+        name and update not filled in, the PDF not saved in the student's updates
+        folder, the update not remembered, or it not logged under Parent messages."""
+        from student_organizer import email_update
+        self.db.set_template("Hi,\n\nNews about BLANK.\n\n[UPDATE]\n\nBye")
+        messages_before = {m["id"] for m in self.db.list_messages(self.sid)}
+        win = email_update.UpdateWindow(self.app, self.db, self.sid)
+        try:
+            self.assertFalse(win.winfo_viewable())
+            ticked = [s["title"] for s in win.chosen_sessions()]
+            self.assertEqual(ticked, ["Algebra"])            # no update yet: every past one
+            self.assertEqual([c["name"] for c in win.chosen_contacts()], ["Pat"])  # not self
+            win.update_box.set("Made-up progress words.")
+            win.write()
+            self.assertEqual(win.to_var.get(), "pat@example.com")
+            email = win.email_box.get()
+            self.assertEqual(email, "Hi,\n\nNews about Annie.\n\nMade-up progress words.\n\nBye")
+            self.assertEqual(win.pdf_path.parent, self.tmp / "data" / "updates" / "Made-up Ana")
+            self.assertTrue(win.pdf_path.read_bytes().startswith(b"%PDF"))
+            rows = self.db.list_updates(self.sid)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["pdf_file"], f"updates/Made-up Ana/{win.pdf_path.name}")
+            logged = [m for m in self.db.list_messages(self.sid) if m["id"] not in messages_before]
+            self.assertEqual([(m["recipient"], m["body"]) for m in logged], [("Pat", email)])
+            with mock.patch.object(win, "clipboard_append") as put, \
+                    mock.patch.object(win, "clipboard_clear"):
+                win.copy(win.to_var.get())
+            put.assert_called_once_with("pat@example.com")
+            again = email_update.UpdateWindow(self.app, self.db, self.sid)
+            self.assertEqual(again.chosen_sessions(), [])    # nothing new since this update
+            again.destroy()
+        finally:
+            win.destroy()
+            self.db.conn.execute("DELETE FROM updates")
+            for m in self.db.list_messages(self.sid):
+                if m["id"] not in messages_before:
+                    self.db.delete_message(m["id"])
+            self.db.conn.commit()
+            self.app._load_messages()
+            self.app._after_change()
+
+    def test_write_update_refuses_without_words_or_sessions(self):
+        """Catches: an empty update or one with no sessions being written."""
+        from student_organizer import email_update
+        win = email_update.UpdateWindow(self.app, self.db, self.sid)
+        try:
+            with mock.patch.object(email_update.messagebox, "showwarning") as warn:
+                win.write()                                   # no words
+                win.update_box.set("Words")
+                for var in win.session_vars.values():
+                    var.set(False)
+                win.write()                                   # no sessions
+            self.assertEqual(warn.call_count, 2)
+            self.assertEqual(self.db.list_updates(self.sid), [])
+        finally:
+            win.destroy()
 
     def refuse_bad_times(self, form, field, errors_from):
         """Bad times must be refused with the form open and the text untouched."""

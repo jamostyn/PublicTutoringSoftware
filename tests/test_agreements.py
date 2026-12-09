@@ -166,10 +166,12 @@ class ProjectRules(unittest.TestCase):
 
     def test_student_data_can_never_be_committed(self):
         """Catches: the .gitignore lines that keep student data out of GitHub being
-        removed."""
+        removed, or a new data-folder file (e.g. the update template, which may name the
+        owner's company) added without one."""
         lines = (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8").split()
         for needed in ("*.db", "problem_files/", "backups/", "in-use.json", "settings.json",
-                       "*.csv", "*.xlsx", "*.pdf", "*.docx"):
+                       "*.csv", "*.xlsx", "*.pdf", "*.docx", f"{dbm.UPDATES_DIR}/",
+                       dbm.TEMPLATE_FILENAME):
             with self.subTest(line=needed):
                 self.assertIn(needed, lines)
 

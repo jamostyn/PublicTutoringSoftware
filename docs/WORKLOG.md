@@ -245,3 +245,28 @@ New agreements: none.
 Proof: the new test fails with the old box (TclError from the event loop) and passes now.
 Left for the sweep: the hidden-window tests never run the event loop, which is how this got
 through; only this one test does.
+
+## 2026-12-09 — Session flags and Write update   [commit: the one that adds email_update.py]
+What: the Sessions tab has a Status column: *Upcoming* for a session that hasn't started, *Needs
+AI summary* once it ended (start + length, 60 minutes if none) over two hours ago with no AI
+summary. New **Write update** (Sessions tab, Student menu): tick sessions (those after the last
+update start ticked; upcoming ones never), tick contacts (those with an email, except the student,
+start ticked), write the update; it fills the tutor's template (`BLANK` = preferred or first name,
+`[UPDATE]` = the update, or the middle paragraph break if there is no marker), shows the addresses
+on one `; `-separated line and the email, each with Copy, saves a PDF of the sessions' AI summaries
+(contents page with page numbers and links, bookmarks, one shaded heading per session, the
+summary's formatting kept) to `updates/<student>/`, records the update (schema version 10, table
+`updates`), and logs it under Parent messages unless unticked. The template lives in the data
+folder (`update_template.txt`, edited in File → Update email template…), so it never enters the
+public repository; `.gitignore` blocks it and `updates/`.
+Touched: `sessions.py`, `pdf.py`, `notes_pdf.py`, `email_update.py` (new), `contacts.py`
+(`email_line`), `db.py`, `app.py`, `.gitignore`, tests (`test_updates_to_contacts.py`,
+`test_app_hidden.py`, `test_upgrades.py`, `test_agreements.py`), `README.md`, `CLAUDE.md`, `docs/`.
+New agreements: data-folder file names vs `.gitignore` → `tests/test_agreements.py::ProjectRules`
+(reads `db.UPDATES_DIR`, `db.TEMPLATE_FILENAME`).
+Proof: 22 planted bugs, 22 caught. The PDF was also opened with macOS's own PDF reader (a test
+does this on Macs) and looked at as images.
+Left for the sweep: the PDF uses the built-in fonts, so characters outside Western European
+letters become a stand-in or '?' (a ROADMAP item). "My notes" are left out of the PDF on purpose
+(they are the tutor's private notes). The Status column updates when the tab reloads, not on the
+minute. The window itself has not been seen on screen.

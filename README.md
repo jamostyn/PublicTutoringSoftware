@@ -5,6 +5,8 @@ A desktop app for Windows and macOS for keeping track of tutoring clients:
 1. **Sessions**: when you met, how long, the focus, and the AI summary. Pasting keeps the
    formatting (fonts, sizes, bold, lists, spacing); notes and messages can be formatted too.
 2. **Parent messages**: what you sent, to whom, how (email/text/call) and when.
+   **Write update** puts together an update email in your own template, with the chosen
+   sessions' AI summaries in one PDF.
 3. **Practice assignments**: a checklist of assignments per student, showing when each
    was done, whether it was homework or in session, and how they did.
 
@@ -20,6 +22,8 @@ students goes in that folder and nowhere else:
     organizer.db        all students, sessions, messages, problems and attempts
     problem_files/      copies of every problem file you upload
     backups/            automatic copy of organizer.db each time the app opens (newest 15 kept)
+    updates/<student>/  the notes PDF of every update written (Write update)
+    update_template.txt your update email template
     in-use.json         which computer has the app open right now (removed on closing)
 ```
 
@@ -161,7 +165,16 @@ Control-click.
   a student's New/Edit form; *Edit list…* there (or **Student → Edit tag list…**) adds, renames,
   reorders or deletes them. The second box under the search bar shows only students with one tag.
 - **Sessions tab**: *+ Log session* (Ctrl+M). Paste the AI summary with *Paste from clipboard*.
-  Double-click a session to edit it.
+  Double-click a session to edit it. The *Status* column says **Upcoming** for a session that
+  hasn't started and **Needs AI summary** once a session ended over two hours ago with no summary.
+- **Write update** (Sessions tab, or **Student → Write update…**): tick the sessions to include
+  (those since your last update start ticked), tick who it goes to, and write your update in
+  your own words. *Write update* then gives you the addresses on one line and the finished email,
+  each with a *Copy* button for pasting into Outlook, and saves a PDF of the sessions' AI
+  summaries (contents page first, one section per session) in `updates/<student>/` in the data
+  folder, ready to attach. It is also logged under Parent messages unless you untick that.
+  Set your wording once in **File → Update email template…**: write `BLANK` where the student's
+  name goes (their preferred name, else first name) and `[UPDATE]` where your update goes.
 - **Parent Messages tab**: *+ Log message* (Ctrl+P). The *To* box suggests the names,
   emails and phones of the student's contacts.
 - **Practice tab**: a checklist of every assignment for the selected student, grouped

@@ -35,6 +35,10 @@ app.py ──► practice.py ──► importers.py, db.py, times.py, datepicker
 | `in_use.py` | The note in the data folder saying which computer has it open | `times` | no |
 | `settings_dialog.py` | The Settings window (data folder) | `compat`, `widgets` | yes |
 | `update_button.py` | The Check for updates button and what it says | `updates` | yes |
+| `sessions.py` | A session's flag: upcoming, or its AI summary overdue; which sessions are new since the last update | `times` | no |
+| `pdf.py` | Writing a PDF file (built-in fonts, pages, links, bookmarks) | standard library only | no |
+| `notes_pdf.py` | Laying out the session-notes PDF: contents page, one section per session | `pdf`, `richtext`, `times` | no |
+| `email_update.py` | The update email (template filling) and the Write update and template windows | `compat`, `contacts`, `notes_pdf`, `sessions`, `widgets` | yes |
 | `importers.py` | Turning an uploaded file into a list of problems | standard library only | no |
 | `db.py` | All storage: tables, upgrades, backups, every query. Converts times to the computer's current zone as they are read | `times`, `school` (upgrade only) | no |
 | `richtext.py` | Formatted text as data: reading pasted HTML, the formatting tags, saving and loading them | standard library only | no |
