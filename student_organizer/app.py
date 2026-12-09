@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__, config, in_use, times, updates
+from . import __version__, config, in_use, richtext, times, updates
 from .compat import (ACCENT, FILE_MANAGER, IS_MAC, IS_WIN, MOD_KEY, MOD_LABEL, MUTED,
                      RIGHT_CLICK_EVENTS, TEXT_FG, enable_dpi_awareness, open_path,
                      refresh_timezone, resource_path, set_window_icon, ui_font)
@@ -20,6 +20,7 @@ from .school import describe, format_grad, parse_grad_date, year_label
 from .name_lists import NameListDialog
 from .times import DATETIME_FMT, normalize_datetime, now_str
 from .update_button import CHECK, UpdateButton
+from .rich_box import RichText
 from .widgets import FormDialog, ScrolledText, Table, confirm, first_line
 
 APP_TITLE = "Student Organizer"
@@ -43,8 +44,8 @@ MEETING_FIELDS = [
     {"key": "duration_min", "label": "Length (minutes)", "width": 8},
     {"key": "title", "label": "Title / focus"},
     {"key": "ai_summary", "label": "AI summary", "kind": "text", "height": 14, "paste": True,
-     "weight": 3},
-    {"key": "notes", "label": "My notes", "kind": "text", "height": 4},
+     "rich": True, "weight": 3},
+    {"key": "notes", "label": "My notes", "kind": "text", "height": 4, "rich": True},
 ]
 
 CHANNELS = ["Email", "Text", "Phone call", "Voicemail", "In person", "Other"]
@@ -301,7 +302,7 @@ class App(tk.Tk):
         self.summary_label = ttk.Label(tab, text="Latest meeting summary",
                                        font=ui_font(10, "bold"))
         self.summary_label.pack(anchor="w", pady=(12, 2))
-        self.overview_summary = ScrolledText(tab, height=8, readonly=True)
+        self.overview_summary = RichText(tab, height=8, readonly=True)
         self.overview_summary.pack(fill="both", expand=True)
 
     def _build_list_tab(self, title, columns, stretch, add, edit, delete, preview_label):
@@ -319,7 +320,7 @@ class App(tk.Tk):
         holder = ttk.Frame(paned)
         ttk.Label(holder, text=preview_label, font=ui_font(10, "bold")).pack(
             anchor="w", pady=(6, 2))
-        preview = ScrolledText(holder, height=10, readonly=True)
+        preview = RichText(holder, height=10, readonly=True)
         preview.pack(fill="both", expand=True)
         paned.add(holder, weight=2)
         table.bind_activate(edit)
@@ -736,8 +737,11 @@ class App(tk.Tk):
         meetings = self.db.list_meetings(self.student_id)
         if meetings:
             m = meetings[0]
-            self.overview_summary.set(f"{m['meeting_at']} — {m['title']}\n\n"
-                                      f"{m['ai_summary'] or '(no summary yet)'}")
+            heading = [(f"{m['meeting_at']} — {m['title']}\n\n", ())]
+            if m["ai_summary"]:
+                self.overview_summary.set_stored(m["ai_summary"], m["ai_summary_rich"], heading)
+            else:
+                self.overview_summary.set_runs([*heading, ("(no summary yet)", ())])
         else:
             self.overview_summary.set("No meetings logged yet.")
 
@@ -771,10 +775,13 @@ class App(tk.Tk):
             self.meeting_preview.set("")
             return
         m = self.db.get_meeting(mid)
-        text = m["ai_summary"] or "(no AI summary yet — double-click the meeting to add one)"
+        runs = (richtext.load(m["ai_summary_rich"], m["ai_summary"]) or
+                [(m["ai_summary"] or "(no AI summary yet — double-click the meeting to add one)",
+                  ())])
         if m["notes"]:
-            text += f"\n\n— My notes —\n{m['notes']}"
-        self.meeting_preview.set(text)
+            runs += [("\n\n— My notes —\n", ("font:::b",)),
+                     *(richtext.load(m["notes_rich"], m["notes"]) or [(m["notes"], ())])]
+        self.meeting_preview.set_runs(runs)
 
     def _add_meeting(self):
         if not self._require_student():
@@ -822,6 +829,7 @@ class App(tk.Tk):
             {"key": "recipient", "label": "To", "kind": "combo", "options": people},
             {"key": "subject", "label": "Subject"},
             {"key": "body", "label": "Message", "kind": "text", "height": 14, "paste": True,
+             "rich": True,
              "weight": 3},
         ], people
 
@@ -843,7 +851,7 @@ class App(tk.Tk):
         header = f"To: {m['recipient']}   ·   Via: {m['channel']}   ·   Sent: {m['sent_at']}"
         if m["subject"]:
             header += f"\nSubject: {m['subject']}"
-        self.message_preview.set(f"{header}\n\n{m['body']}")
+        self.message_preview.set_stored(m["body"], m["body_rich"], [(f"{header}\n\n", ())])
 
     def _add_message(self):
         if not self._require_student():

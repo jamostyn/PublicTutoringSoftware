@@ -17,7 +17,7 @@ from unittest import mock
 from student_organizer import app as appm
 from student_organizer.contacts import SELF
 from student_organizer.practice import CompletionDialog
-from student_organizer.widgets import FormDialog
+from student_organizer.widgets import FormDialog, form_keys
 from tests.helpers import INDIA, LOS_ANGELES, NEW_YORK, computer_in, write_outline
 
 
@@ -104,7 +104,7 @@ class HiddenApp(unittest.TestCase):
     def test_message_form_matches_what_the_database_saves(self):
         """Catches: a box added to the parent-message form that is silently never saved."""
         fields, _people = self.app._message_fields()
-        self.assertEqual({f["key"] for f in fields}, set(self.db.MESSAGE_FIELDS))
+        self.assertEqual(form_keys(fields), set(self.db.MESSAGE_FIELDS))
 
     def test_student_form_adds_only_subjects_tags_and_contacts(self):
         """Catches: the student form gaining a box the save code does not handle, or
@@ -303,6 +303,38 @@ class HiddenApp(unittest.TestCase):
             self.app.meetings.select(new[0]["id"])
             self.run_forms(self.app._edit_meeting, resave)
             self.assertEqual(self.db.get_meeting(new[0]["id"])["meeting_at"], "2026-12-24 16:30")
+        finally:
+            for m in self.db.list_meetings(self.sid):
+                if m["id"] not in before:
+                    self.db.delete_meeting(m["id"])
+            self.app._load_meetings()
+            self.app._after_change()
+
+    def test_meeting_summary_keeps_its_formatting(self):
+        """Catches: formatting pasted into the AI summary not being saved, not coming
+        back when the meeting is edited, or not shown in the meeting preview."""
+        before = {m["id"] for m in self.db.list_meetings(self.sid)}
+        runs = [("Goals", ("font:Arial:14:b",)), ("\nplain line", ())]
+
+        def log(form):
+            form._widgets["title"][1].set("Formatted")
+            form._widgets["ai_summary"][1].set_runs(runs)
+            form._ok()
+
+        def check(form):
+            self.assertEqual(form._widgets["ai_summary"][1].get_runs(), runs)
+            form._ok()
+        try:
+            self.run_forms(self.app._add_meeting, log)
+            new = [m for m in self.db.list_meetings(self.sid) if m["id"] not in before]
+            m = self.db.get_meeting(new[0]["id"])
+            self.assertEqual(m["ai_summary"], "Goals\nplain line")
+            self.assertTrue(m["ai_summary_rich"])
+            self.app.meetings.select(m["id"])
+            self.app._preview_meeting()
+            self.assertEqual(self.app.meeting_preview.get_runs(), runs)
+            self.run_forms(self.app._edit_meeting, check)
+            self.assertEqual(self.db.get_meeting(m["id"])["ai_summary_rich"], m["ai_summary_rich"])
         finally:
             for m in self.db.list_meetings(self.sid):
                 if m["id"] not in before:

@@ -20,7 +20,7 @@ PROBLEM_FILES_DIR = "problem_files"
 BACKUPS_DIR = "backups"
 MAX_BACKUPS = 15
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS students (
@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS meetings (
     title         TEXT DEFAULT '',
     ai_summary    TEXT DEFAULT '',
     notes         TEXT DEFAULT '',
+    ai_summary_rich TEXT DEFAULT '',        -- formatting for ai_summary (richtext.dump)
+    notes_rich    TEXT DEFAULT '',          -- formatting for notes
     created_at    TEXT NOT NULL
 );
 
@@ -71,6 +73,7 @@ CREATE TABLE IF NOT EXISTS messages (
     channel       TEXT DEFAULT 'Email',
     subject       TEXT DEFAULT '',
     body          TEXT DEFAULT '',
+    body_rich     TEXT DEFAULT '',          -- formatting for body (richtext.dump)
     created_at    TEXT NOT NULL
 );
 
@@ -270,8 +273,9 @@ class Database:
             "students": [("grad_date", "TEXT DEFAULT ''"),
                          ("preferred_name", "TEXT DEFAULT ''"),
                          ("time_zone", "TEXT DEFAULT ''")],
-            "meetings": [("utc_offset", "INTEGER")],
-            "messages": [("utc_offset", "INTEGER")],
+            "meetings": [("utc_offset", "INTEGER"), ("ai_summary_rich", "TEXT DEFAULT ''"),
+                         ("notes_rich", "TEXT DEFAULT ''")],
+            "messages": [("utc_offset", "INTEGER"), ("body_rich", "TEXT DEFAULT ''")],
             "plan_items": [("utc_offset", "INTEGER")],
             "problems": [("section", "TEXT DEFAULT ''")],
             "attempts": [("context", "TEXT DEFAULT 'Homework'"),
@@ -425,7 +429,8 @@ class Database:
         self.conn.commit()
 
     # -- meetings ---------------------------------------------------------
-    MEETING_FIELDS = ("meeting_at", "duration_min", "title", "ai_summary", "notes")
+    MEETING_FIELDS = ("meeting_at", "duration_min", "title", "ai_summary", "notes",
+                      "ai_summary_rich", "notes_rich")
 
     def list_meetings(self, sid: int):
         return self.conn.execute(
@@ -453,7 +458,7 @@ class Database:
         self._delete("meetings", mid)
 
     # -- parent messages --------------------------------------------------
-    MESSAGE_FIELDS = ("sent_at", "recipient", "channel", "subject", "body")
+    MESSAGE_FIELDS = ("sent_at", "recipient", "channel", "subject", "body", "body_rich")
 
     def list_messages(self, sid: int):
         return self.conn.execute(

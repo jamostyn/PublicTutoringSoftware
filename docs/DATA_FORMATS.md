@@ -43,7 +43,7 @@ A missing or unreadable file is treated as a first run.
 ## Database tables
 
 Defined in `SCHEMA` in `db.py`. `PRAGMA user_version` is set to
-`SCHEMA_VERSION` (currently 7) on every open. If the file's number is higher
+`SCHEMA_VERSION` (currently 9) on every open. If the file's number is higher
 than the app's, the app refuses to open it (`db.NewerData`) before touching anything.
 Copies of the app from before 2026-12-07 don't check.
 
@@ -54,8 +54,8 @@ relies on `PRAGMA foreign_keys = ON` being set at connect time.
 |---|---|---|
 | `students` | a student | `preferred_name` (optional); `grad_date` (see formats below); `time_zone` (optional, a standard name such as `America/New_York`); `active` 1/0. Legacy, kept so nothing is lost but never written: `grade`, `school`, `parent_name`, `parent_email`, `parent_phone`, `notes` (old notes still show on the Overview tab) |
 | `contacts` | someone to contact about a student | `relationship`: free text, the form offers `contacts.RELATIONSHIPS`; `contacts.SELF` ("Student themself") means the student, whose `name` may be blank; `email`, `phone` |
-| `meetings` | a logged meeting | `meeting_at`, `duration_min` (may be empty), `ai_summary`, `notes` |
-| `messages` | a logged parent message | `sent_at`, `channel` (free text; the form offers `app.CHANNELS`), `recipient`, `subject`, `body` |
+| `meetings` | a logged meeting | `meeting_at`, `duration_min` (may be empty), `ai_summary`, `notes`; `ai_summary_rich`, `notes_rich` (their formatting, since version 9; see below) |
+| `messages` | a logged parent message | `sent_at`, `channel` (free text; the form offers `app.CHANNELS`), `recipient`, `subject`, `body`; `body_rich` (its formatting, since version 9) |
 | `problem_sets` | a curriculum, usually one uploaded file | `source_file`: path relative to the data folder, forward slashes |
 | `problems` | one assignment or problem in a set | `section`, `topic`, `number` (the assignment name, e.g. "Hard 2"), `difficulty`, `prompt`, `answer` |
 | `attempts` | one completion of an assignment by a student | `context` ('Homework' or 'Session'), `num_questions`, `num_missed`; legacy `correct` 1/0; `score`, `time_spent_min`, `student_answer` are unused |
@@ -64,6 +64,15 @@ relies on `PRAGMA foreign_keys = ON` being set at connect time.
 | `tags` | a tag on the editable list (since version 8) | `name` unique ignoring capitals; `position` = list order |
 | `student_tags` | "this student has this tag" | — |
 | `plan_items` | an assignment queued in Up next | `kind` ('Session' or 'Homework'), `position`, `done_attempt_id` (empty = still open) |
+
+Formatted text (`*_rich` columns, `richtext.dump` / `load`): the plain text stays in its own
+column, which is what everything else reads (lists, search, copying). The `_rich` column holds JSON
+`{"v": 1, "runs": [[text, [tag, ...]], ...]}`, or is empty when the text has no formatting. Tags:
+`font:<family>:<size>:<flags>` (family or size may be empty; flags from `b` bold, `i` italic,
+`m` fixed-width), `u` underline, `s` strike-through, `color:#rrggbb`, `before:<pt>` / `after:<pt>`
+(space above/below a paragraph), `indent:<levels>`, `align:center|right`. Sizes are written as on
+Windows. If the runs' text no longer equals the plain column (edited by a copy without formatting),
+the formatting is ignored and the plain text shown.
 
 Score rules (two copies that must agree: SQL in `db.py` `QUESTIONS_EXPR` /
 `RIGHT_EXPR`, and Python in `practice.score_of`):

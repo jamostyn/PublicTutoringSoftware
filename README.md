@@ -2,7 +2,8 @@
 
 A desktop app for Windows and macOS for keeping track of tutoring clients:
 
-1. **Meetings**: when you met, how long, the focus, and the AI summary (paste it in).
+1. **Meetings**: when you met, how long, the focus, and the AI summary. Pasting keeps the
+   formatting (fonts, sizes, bold, lists, spacing); notes and messages can be formatted too.
 2. **Parent messages**: what you sent, to whom, how (email/text/call) and when.
 3. **Practice assignments**: a checklist of assignments per student, showing when each
    was done, whether it was homework or in session, and how they did.

@@ -18,8 +18,7 @@ from tests.helpers import PROJECT_ROOT, TempFolderCase, table_columns
 PACKAGE = PROJECT_ROOT / "student_organizer"
 
 
-def form_keys(fields) -> set:
-    return {f["key"] for f in fields}
+from student_organizer.widgets import form_keys  # noqa: E402  (what a form gives back)
 
 
 class FieldLists(TempFolderCase):

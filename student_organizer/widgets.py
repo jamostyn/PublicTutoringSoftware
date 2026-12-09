@@ -253,6 +253,19 @@ class FormDialog(tk.Toplevel):
                 holder.grid(row=r, column=1, sticky="nsew", pady=4)
                 holder.columnconfigure(0, weight=1)
                 holder.rowconfigure(0, weight=1)
+                if f.get("rich"):
+                    # Imported here: rich_box builds on ScrolledText from this file.
+                    from .rich_box import RichText, toolbar
+                    w = RichText(holder, height=f.get("height", 6), width=f.get("width", 70))
+                    w.grid(row=0, column=0, sticky="nsew")
+                    w.set_stored("" if value is None else str(value),
+                                 (initial or {}).get(f["key"] + "_rich"))
+                    toolbar(holder, w, paste=f.get("paste", False)).grid(
+                        row=1, column=0, sticky="w", pady=(2, 0))
+                    body.rowconfigure(r, weight=f.get("weight", 1))
+                    self._widgets[f["key"]] = ("rich", w)
+                    first = first or w.text
+                    continue
                 w = ScrolledText(holder, height=f.get("height", 6), width=f.get("width", 70))
                 w.grid(row=0, column=0, sticky="nsew")
                 w.set("" if value is None else str(value))
@@ -402,6 +415,9 @@ class FormDialog(tk.Toplevel):
                 out[key] = [n for n, v in w["vars"].items() if v.get()]
             elif kind == "records":
                 out[key] = [dict(item) for item in w["items"]]
+            elif kind == "rich":
+                out[key] = w.get().strip()
+                out[key + "_rich"] = w.stored()
             else:
                 out[key] = w.get().strip()
         return out
@@ -421,6 +437,13 @@ class FormDialog(tk.Toplevel):
 
 def confirm(parent, title: str, message: str) -> bool:
     return messagebox.askyesno(title, message, parent=parent, icon="warning")
+
+
+def form_keys(fields) -> set[str]:
+    """Every key FormDialog.values() gives for these fields: a formatted ("rich") text
+    box also gives <key>_rich, its formatting."""
+    keys = {f["key"] for f in fields}
+    return keys | {f["key"] + "_rich" for f in fields if f.get("rich")}
 
 
 def first_line(text: str | None, limit: int = 80) -> str:

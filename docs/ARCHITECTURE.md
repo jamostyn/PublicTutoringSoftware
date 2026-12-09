@@ -27,7 +27,7 @@ app.py ──► practice.py ──► importers.py, db.py, times.py, datepicker
 
 | File | Owns (one job) | May depend on | Opens windows? |
 |---|---|---|---|
-| `compat.py` | Every Windows / Mac / Linux difference: fonts, shortcut key, right-click events, settings folder, opening files, colours, icon, noticing a time zone change; also where bundled files are (`resource_path`) | standard library only | no |
+| `compat.py` | Every Windows / Mac / Linux difference: fonts, shortcut key, right-click events, settings folder, opening files, colours, icon, noticing a time zone change, reading formatted text from the clipboard (`clipboard_html`); also where bundled files are (`resource_path`) | standard library only | no |
 | `config.py` | Reading and writing `settings.json` | `compat` | no |
 | `school.py` | Graduation date → year in school, and how both are worded | standard library only | no |
 | `times.py` | Stored times, typed times, the computer's zone and students' zones | `compat` | no |
@@ -37,7 +37,9 @@ app.py ──► practice.py ──► importers.py, db.py, times.py, datepicker
 | `update_button.py` | The Check for updates button and what it says | `updates` | yes |
 | `importers.py` | Turning an uploaded file into a list of problems | standard library only | no |
 | `db.py` | All storage: tables, upgrades, backups, every query. Converts times to the computer's current zone as they are read | `times`, `school` (upgrade only) | no |
-| `widgets.py` | Reusable window pieces: `ScrolledText`, `Table`, `FormDialog`, `center_on`, `confirm`, `first_line` | `compat` | yes |
+| `richtext.py` | Formatted text as data: reading pasted HTML, the formatting tags, saving and loading them | standard library only | no |
+| `widgets.py` | Reusable window pieces: `ScrolledText`, `Table`, `FormDialog`, `center_on`, `confirm`, `first_line`, `form_keys` | `compat` (and `rich_box` for formatted form boxes) | yes |
+| `rich_box.py` | The formatted text box (`RichText`) and its button row | `compat`, `richtext`, `widgets` | yes |
 | `name_lists.py` | The "Subject list" and "Tag list" windows (one class, `kind` = subject or tag) | `compat`, `db`, `widgets` | yes |
 | `datepicker.py` | Pop-up calendar, and the date-and-time box that uses it (`DateTimeField`) | `compat`, `times`, `widgets` | yes |
 | `contacts.py` | A student's associated contacts: the form, its checks, the relationship list and the wording | `db`, `widgets` | yes |

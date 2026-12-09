@@ -26,7 +26,11 @@ it has not been guessed.
 | Where updates come from | `main` on the clone's `origin` | `updates.BRANCH` | Finished, tested work only |
 | Update time limit | 60 seconds per step | `updates.TIMEOUT_S` | A small download on a slow connection |
 | Changes listed in an update | 10 | `update_button.MAX_LINES` | More would not fit in a message box |
-| Database version | 7 | `db.SCHEMA_VERSION` | Bump on every table change (see `CHANGE_PROTOCOL.md`) |
+| Database version | 9 | `db.SCHEMA_VERSION` | Bump on every table change (see `CHANGE_PROTOCOL.md`) |
+| Formatted text sizes | 6–72 pt; A+/A− steps 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72 | `richtext.MIN_SIZE`, `MAX_SIZE`, `SIZE_STEPS` | Sizes as on Windows (10 = body); the box adds the Mac shift. Steps are the usual word-processor list |
+| Largest pasted space above/below a paragraph | 72 pt | `richtext.MAX_SPACE` | Stops a broken page from pushing text far apart |
+| List indent | 18 pt per level, wrapped lines 10 pt further | `rich_box.INDENT_PT`, `HANGING_PT` | Wrapped lines of a bullet line up after the bullet |
+| Clipboard read time limit (Mac) | 3 seconds | `compat.CLIPBOARD_TIMEOUT_S` | Reading runs a small macOS helper; if it hangs, paste falls back to plain text |
 
 ## Test-only switches
 

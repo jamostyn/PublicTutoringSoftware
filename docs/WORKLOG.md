@@ -202,3 +202,23 @@ New agreements: none.
 Proof: 2 planted bugs (a subject added to new folders; an upgrade clearing the list), 2 caught.
 Left for the sweep: a folder from before version 6 keeps the old built-in subjects nobody takes
 (the owner's folders are past that).
+
+## 2026-12-09 — Formatted text   [commit: the one that adds richtext.py]
+What: the AI summary, meeting notes and message boxes keep formatting. Pasting (the Paste button,
+Cmd/Ctrl+V) reads the formatted copy from the clipboard (HTML; on a Mac also RTF, turned into HTML
+by macOS) and keeps font, size, bold, italic, underline, colour, lists, and space between
+paragraphs; spacing is read the way a browser shows it. A button row adds B, I, U, A+, A−, • List
+and Plain; Cmd/Ctrl+B, I, U work too. Typed text takes the format around it. The meeting, message
+and Overview previews show the formatting. Copying out of the app gives plain text. Schema version
+9 adds `ai_summary_rich`, `notes_rich`, `body_rich`; the plain text stays where it was, so lists,
+other copies of the app and anything reading the plain column are unaffected.
+Touched: `richtext.py`, `rich_box.py` (new), `compat.py` (clipboard readers), `widgets.py`,
+`db.py`, `app.py`, tests (`test_richtext.py`, `test_rich_box.py`, `test_upgrades.py`,
+`test_app_hidden.py`, `test_agreements.py`), `README.md`, `CLAUDE.md`, `docs/`.
+New agreements: what a form gives back vs what the database saves now includes `_rich` keys →
+`widgets.form_keys`, used by `tests/test_agreements.py::FieldLists`; plain column vs its formatting →
+`richtext.load` (formatting ignored if they differ), tested in `tests/test_richtext.py`.
+Proof: 14 planted bugs, 14 caught.
+Left for the sweep: the Windows clipboard reader is only tried on GitHub's Windows machines (a test
+there puts HTML on the clipboard); never looked at on screen. Problem prompts stay plain.
+`app.py`'s preview code builds runs by hand in two places.

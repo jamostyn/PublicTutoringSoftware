@@ -82,6 +82,13 @@ CREATE TABLE student_tags (
     PRIMARY KEY (student_id, tag_id));
 """
 
+# What version 9 added (frozen 2026-12-09). DO NOT edit, for the same reason.
+V9_TABLES = V8_TABLES + """
+ALTER TABLE meetings ADD COLUMN ai_summary_rich TEXT DEFAULT '';
+ALTER TABLE meetings ADD COLUMN notes_rich TEXT DEFAULT '';
+ALTER TABLE messages ADD COLUMN body_rich TEXT DEFAULT '';
+"""
+
 # The earliest shape the upgrade code knows about: before graduation dates,
 # sections, homework/session logging, subjects and plans existed.
 EARLIEST_TABLES = """
@@ -139,6 +146,21 @@ class Upgrades(TempFolderCase):
         upgraded = self.open_db(self.make_old_folder(V8_TABLES))
         self.assertEqual(shape(upgraded.conn), self.fresh_shape())
 
+    def test_version_9_folder_ends_up_identical_to_a_new_one(self):
+        """Catches: the same mistake for folders made since formatted text was added."""
+        upgraded = self.open_db(self.make_old_folder(V9_TABLES))
+        self.assertEqual(shape(upgraded.conn), self.fresh_shape())
+
+    def test_upgrade_keeps_old_text_and_adds_no_formatting(self):
+        """Catches: the upgrade to formatted text changing or losing saved summaries."""
+        folder = self.make_old_folder(V8_TABLES, """
+            INSERT INTO students (name, created_at) VALUES ('Ana', 'x');
+            INSERT INTO meetings (student_id, meeting_at, ai_summary, created_at) VALUES
+                (1, '2026-01-15 16:30', 'old summary', 'x');
+        """)
+        m = self.open_db(folder).list_meetings(1)[0]
+        self.assertEqual((m["ai_summary"], m["ai_summary_rich"]), ("old summary", ""))
+
     def test_upgraded_folder_gets_the_starting_tag_once(self):
         """Catches: data from before tags arriving with no 'Before Software' tag to use."""
         upgraded = self.open_db(self.make_old_folder(V7_TABLES))
@@ -172,11 +194,11 @@ class Upgrades(TempFolderCase):
         """Catches: changing the tables without bumping SCHEMA_VERSION."""
         conn = sqlite3.connect(":memory:")
         self.addCleanup(conn.close)
-        conn.executescript(V8_TABLES)
+        conn.executescript(V9_TABLES)
         if shape(conn) != self.fresh_shape():
-            self.assertGreater(dbm.SCHEMA_VERSION, 8)
+            self.assertGreater(dbm.SCHEMA_VERSION, 9)
         else:
-            self.assertEqual(dbm.SCHEMA_VERSION, 8)
+            self.assertEqual(dbm.SCHEMA_VERSION, 9)
 
     def test_data_from_a_newer_version_is_refused_untouched(self):
         """Catches: a computer that hasn't been updated opening newer data, where it would

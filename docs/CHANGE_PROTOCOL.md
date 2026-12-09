@@ -40,6 +40,11 @@ drops unknown keys without an error, so a missed step loses data quietly.
 Guard: `tests/test_agreements.py::FieldLists` and
 `tests/test_app_hidden.py` (message and student forms).
 
+To make a long text box keep formatting, give it `"rich": True` (it must also be
+`"kind": "text"`). The form then also gives back `<key>_rich`, so the database list and the
+table need that column too (`widgets.form_keys` lists what a form gives back). Show it
+elsewhere with a read-only `rich_box.RichText` and `set_stored(plain, rich)`.
+
 To use the calendar for another date box, give it `"kind": "custom", "make":
 DateTimeField` and check it on save with `times.normalize_datetime`.
 

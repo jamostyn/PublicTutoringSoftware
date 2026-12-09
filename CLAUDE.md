@@ -29,7 +29,7 @@ It runs on Windows and macOS. See README.md for features and how to run it.
 
 ## Testing
 
-Run from the project folder (verified 2026-12-07 on macOS, Python 3.14.6: 184 tests pass and 1 is skipped in
+Run from the project folder (verified 2026-12-09 on macOS, Python 3.14.6: 211 tests pass and 2 are skipped in
 about twelve seconds, mostly the Mac launcher tests; no window appears):
 
 ```
