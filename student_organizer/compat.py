@@ -196,6 +196,7 @@ def _win_clipboard_html() -> str:
     from ctypes import wintypes
     user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
     user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
     user32.GetClipboardData.restype = wintypes.HANDLE
     user32.GetClipboardData.argtypes = [wintypes.UINT]
     kernel32.GlobalLock.restype = ctypes.c_void_p

@@ -188,10 +188,16 @@ class Clipboard(unittest.TestCase):
         import ctypes
         from ctypes import wintypes
         user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        # Handles are 64-bit: without these, ctypes passes them as 32-bit numbers.
         kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+        kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
         kernel32.GlobalLock.restype = ctypes.c_void_p
         kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.SetClipboardData.restype = wintypes.HANDLE
         user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
         page = "<html><body><!--StartFragment--><b>Bold</b><!--EndFragment--></body></html>"
         header = "Version:0.9\r\nStartHTML:{:010d}\r\nEndHTML:{:010d}\r\n"
         start = len(header.format(0, 0))
