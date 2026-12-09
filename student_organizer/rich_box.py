@@ -60,24 +60,33 @@ class RichText(ScrolledText):
     # -- typed text takes on the format around it ------------------------------
     def _wrap_insert(self):
         """Route the box's own 'insert' through us, so typed text (which Tk inserts with
-        no tags) takes the tags of the text just before it, as in a word processor."""
+        no tags) takes the tags of the text just before it, as in a word processor.
+
+        The stand-in is a Tcl procedure, not a Python one: Tk's own key bindings send
+        commands that are meant to fail quietly (e.g. 'get sel.first' with nothing
+        selected). Through a Python stand-in such a failure is remembered by Python and
+        ends the app at the next event. Python is only asked which tags typed text
+        gets, and that never fails (_safe_typing_tags)."""
         widget = str(self.text)
         self._real = widget + "_real"
+        helper = self.register(self._safe_typing_tags)
         self.tk.call("rename", widget, self._real)
-        self.tk.createcommand(widget, self._command)
-        self.text.bind("<Destroy>", lambda e: self._unwrap(widget), add="+")
+        self.tk.eval(
+            f"proc {widget} {{args}} {{\n"
+            f"  if {{[llength $args] == 3 && [lindex $args 0] eq {{insert}}}} {{\n"
+            f"    set i [{self._real} index [lindex $args 1]]\n"
+            f"    return [{self._real} insert $i [lindex $args 2] [{helper} $i]]\n"
+            f"  }}\n"
+            f"  return [{self._real} {{*}}$args]\n"
+            f"}}")
+        self.text.bind("<Destroy>", lambda e: self.tk.eval(f"catch {{rename {widget} {{}}}}"),
+                       add="+")
 
-    def _unwrap(self, widget):
+    def _safe_typing_tags(self, index: str):
         try:
-            self.tk.deletecommand(widget)
-        except tk.TclError:
-            pass
-
-    def _command(self, *args):
-        if len(args) == 3 and args[0] == "insert":     # insert INDEX CHARS, no tags given
-            index = str(self.tk.call(self._real, "index", args[1]))   # Tk object -> '1.5'
-            args = (*args, tuple(self._tags_for_typing(index)))   # a Tcl list
-        return self.tk.call(self._real, *args)
+            return tuple(self._tags_for_typing(str(index)))   # a Tcl list
+        except Exception:      # never let an error out to Tk (see _wrap_insert)
+            return ()
 
     def _tags_for_typing(self, index: str) -> list[str]:
         if self._typing and self._typing[0] == index:

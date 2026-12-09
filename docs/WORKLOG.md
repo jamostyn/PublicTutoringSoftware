@@ -233,3 +233,15 @@ Touched: `app.py`, `settings_dialog.py`, `__init__.py`, `tests/test_app_hidden.p
 New agreements: none. Tab names → `tests/test_app_hidden.py::test_tab_order` (existing).
 Left for the sweep: code names (`MEETING_FIELDS`, `_add_meeting`, `meeting_preview`) still say
 meeting; renaming them would touch many lines for no visible gain.
+
+## 2026-12-09 — Fix: app closed when saving after a paste   [commit: the one that makes the text box's stand-in a Tcl procedure]
+What: clicking Save after pasting formatted text closed the app. The formatted box put a Python
+function in place of the text box's own command; Tk's built-in handling sends it commands meant to
+fail quietly (asking for a selection when there is none), and Python kept those failures and raised
+them from the event loop, ending the app. The stand-in is now a Tcl procedure; Python is only asked
+which format typed text gets, and that call never fails. Found from the Mac launcher's log.
+Touched: `rich_box.py`, `tests/test_rich_box.py`, `docs/WORKLOG.md`.
+New agreements: none.
+Proof: the new test fails with the old box (TclError from the event loop) and passes now.
+Left for the sweep: the hidden-window tests never run the event loop, which is how this got
+through; only this one test does.

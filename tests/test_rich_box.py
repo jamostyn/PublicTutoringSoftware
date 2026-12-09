@@ -137,6 +137,24 @@ class Box(unittest.TestCase):
         shown.set_stored("Old", stored)
         self.assertEqual(shown.get_runs(), [("Old", ("font:::b",))])
 
+    def test_tks_own_quiet_failures_do_not_close_the_app(self):
+        """Catches: the app closing when Save is clicked after pasting (2026-12-09). Tk's
+        built-in key and focus handling asks the box for a selection that isn't there
+        and expects a quiet failure; through a Python stand-in, Python kept that failure
+        and raised it from the event loop, which ended the app."""
+        w = str(self.text)
+        self.assertEqual(self.root.tk.eval(f"catch {{{w} get sel.first sel.last}}"), "1")
+        self.root.after(10, self.root.quit)
+        self.root.mainloop()       # raised TclError before the fix; window stays hidden
+
+    def test_typing_after_a_font_with_spaces_keeps_it(self):
+        """Catches: typed text losing a font whose name has spaces (the tags are passed
+        to Tk as a list, so a space must not split one tag in two)."""
+        self.box.set_runs([("Serif", ("font:Times New Roman:12:",))])
+        self.text.mark_set("insert", "end-1c")
+        self.type("!")
+        self.assertEqual(self.box.get_runs(), [("Serif!", ("font:Times New Roman:12:",))])
+
     def test_every_tag_has_a_look(self):
         """Catches: a kind of formatting that is saved but never drawn."""
         for tag in ("font:Arial:14:bim", "u", "s", "color:#c00000", "before:6", "after:6",
