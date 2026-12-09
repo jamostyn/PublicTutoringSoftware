@@ -23,7 +23,7 @@ students goes in that folder and nowhere else:
     problem_files/      copies of every problem file you upload
     backups/            automatic copy of organizer.db each time the app opens (newest 15 kept)
     updates/<student>/  the notes PDF of every update written (Write update)
-    update_template.txt your update email template
+    update_templates.json your update email templates
     in-use.json         which computer has the app open right now (removed on closing)
 ```
 
@@ -173,8 +173,12 @@ Control-click.
   each with a *Copy* button for pasting into Outlook, and saves a PDF of the sessions' AI
   summaries (contents page first, one section per session) in `updates/<student>/` in the data
   folder, ready to attach. It is also logged under Parent messages unless you untick that.
-  Set your wording once in **File → Update email template…**: write `BLANK` where the student's
-  name goes (their preferred name, else first name) and `[UPDATE]` where your update goes.
+  Pick which template to use in the window. Write templates in **File → Update email
+  templates…** (or *Edit templates…* in the window): add as many as you like, each with a name.
+  Buttons insert the slots that get filled in for each email: `[Preferred name]` (first name if
+  none), `[First name]`, `[Last name]`, `[Full name]`, `[Sessions]` (e.g. "Dec 1 (Algebra) and
+  Dec 8 (Geometry)") and `[My update]`. Templates are kept in your data folder, not with the
+  program, so they never reach GitHub.
 - **Parent Messages tab**: *+ Log message* (Ctrl+P). The *To* box suggests the names,
   emails and phones of the student's contacts.
 - **Practice tab**: a checklist of every assignment for the selected student, grouped

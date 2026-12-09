@@ -38,7 +38,8 @@ app.py ──► practice.py ──► importers.py, db.py, times.py, datepicker
 | `sessions.py` | A session's flag: upcoming, or its AI summary overdue; which sessions are new since the last update | `times` | no |
 | `pdf.py` | Writing a PDF file (built-in fonts, pages, links, bookmarks) | standard library only | no |
 | `notes_pdf.py` | Laying out the session-notes PDF: contents page, one section per session | `pdf`, `richtext`, `times` | no |
-| `email_update.py` | The update email (template filling) and the Write update and template windows | `compat`, `contacts`, `notes_pdf`, `sessions`, `widgets` | yes |
+| `email_templates.py` | Update email templates: their slots, filling them in, and the templates window | `times`, `widgets` | yes |
+| `email_update.py` | The Write update window: choosing sessions and contacts, writing the email and PDF | `compat`, `contacts`, `email_templates`, `notes_pdf`, `sessions`, `widgets` | yes |
 | `importers.py` | Turning an uploaded file into a list of problems | standard library only | no |
 | `db.py` | All storage: tables, upgrades, backups, every query. Converts times to the computer's current zone as they are read | `times`, `school` (upgrade only) | no |
 | `richtext.py` | Formatted text as data: reading pasted HTML, the formatting tags, saving and loading them | standard library only | no |

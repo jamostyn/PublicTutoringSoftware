@@ -1,6 +1,7 @@
 """Session flags, the update email, and the session-notes PDF (sessions.py,
 email_update.py, contacts.email_line, pdf.py, notes_pdf.py). All data is made up."""
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,7 +11,7 @@ from unittest import mock
 from datetime import datetime
 from pathlib import Path
 
-from student_organizer import email_update, notes_pdf, pdf, richtext, sessions
+from student_organizer import email_templates, email_update, notes_pdf, pdf, richtext, sessions
 from student_organizer.contacts import email_line
 from tests.helpers import TempFolderCase
 
@@ -57,28 +58,50 @@ class Flags(unittest.TestCase):
         self.assertEqual(sessions.since(rows, None, NOW), {1, 2, 3})
 
 
+STUDENT = {"name": "Ana  Maria Example", "preferred_name": "Annie"}
+
+
 class EmailText(unittest.TestCase):
-    def test_name_and_update_go_where_the_template_says(self):
-        """Catches: the name not filling every BLANK, a word containing BLANK being
-        changed, or the update not landing at [UPDATE]."""
-        template = "Hi,\n\nBLANK did well. BLANKET stays.\n\n[UPDATE]\n\nThanks for BLANK's time."
-        text = email_update.fill(template, "Annie", "  My own words.  ")
-        self.assertEqual(text, "Hi,\n\nAnnie did well. BLANKET stays.\n\nMy own words.\n\n"
-                               "Thanks for Annie's time.")
+    def test_every_slot_is_filled_whatever_its_capitals(self):
+        """Catches: a slot left as typed ([first name] vs [First name]), the wrong part
+        of the name in a slot, or other text in square brackets being changed."""
+        rows = [session("2026-12-08 17:00", title="Quadratics"), session("2026-12-01 17:00", title="")]
+        values = email_templates.slot_values(STUDENT, rows, "  My own words.  ", NOW)
+        text = email_templates.fill(
+            "[preferred name]/[First name]/[LAST NAME]/[Full name] ([Sessions])\n\n"
+            "[My update]\n\n[see attached]", values)
+        self.assertEqual(text, "Annie/Ana/Maria Example/Ana Maria Example "
+                               "(Dec 1 and Dec 8 (Quadratics))\n\nMy own words.\n\n[see attached]")
 
-    def test_without_a_marker_the_update_goes_in_the_middle(self):
-        """Catches: an update added at the very start or end when the template has no
-        [UPDATE] marker."""
-        text = email_update.fill("Hello,\n\nIntro about BLANK.\n\nAttached notes.\n\nBye",
-                                 "Annie", "News.")
-        self.assertEqual(text, "Hello,\n\nIntro about Annie.\n\nNews.\n\nAttached notes.\n\nBye\n")
+    def test_preferred_name_falls_back_to_the_first_name(self):
+        """Catches: an empty slot (\"Hi ,\") for a student with no preferred name."""
+        names = email_templates.names({"name": "Ana Example", "preferred_name": " "})
+        self.assertEqual((names["Preferred name"], names["Last name"]), ("Ana", "Example"))
+        self.assertEqual(email_templates.names({"name": "Ana", "preferred_name": ""})["Last name"], "")
 
-    def test_the_email_calls_the_student_by_their_preferred_name(self):
-        """Catches: a full name ('Made-up Ana') in a friendly email, or a blank name."""
-        self.assertEqual(email_update.first_name({"name": "Made-up Ana", "preferred_name": "Annie"}),
-                         "Annie")
-        self.assertEqual(email_update.first_name({"name": "Ana Example", "preferred_name": ""}),
-                         "Ana")
+    def test_session_dates_read_naturally(self):
+        """Catches: sessions listed newest first, a missing 'and', the year shown for
+        this year's dates (or missing for last year's), or empty brackets."""
+        rows = [session("2026-12-08 17:00", title="Geometry"), session("2025-12-30 17:00", title=" "),
+                session("2026-12-01 17:00", title="Algebra")]
+        self.assertEqual(email_templates.session_dates(rows, NOW),
+                         "Dec 30, 2025, Dec 1 (Algebra) and Dec 8 (Geometry)")
+        self.assertEqual(email_templates.session_dates(rows[:1], NOW), "Dec 8 (Geometry)")
+
+    def test_without_an_update_slot_the_update_goes_in_the_middle(self):
+        """Catches: the update dropped, or added at the very start or end, when a
+        template has no [My update] slot."""
+        text = email_templates.fill("Hello,\n\nIntro about [First name].\n\nAttached.\n\nBye",
+                                    {"First name": "Ana", "My update": "News."})
+        self.assertEqual(text, "Hello,\n\nIntro about Ana.\n\nNews.\n\nAttached.\n\nBye\n")
+
+    def test_the_starting_template_uses_only_real_slots(self):
+        """Catches: a slot renamed in SLOTS but not in the starting template (it would
+        show up in an email as typed)."""
+        known = {name.lower() for name, _ in email_templates.SLOTS}
+        for t in email_templates.DEFAULT_TEMPLATES:
+            used = {m.lower() for m in re.findall(r"\[([^\]]+)\]", t["text"])}
+            self.assertLessEqual(used, known, t["name"])
 
     def test_addresses_are_one_line_for_outlook(self):
         """Catches: an address listed twice, blank addresses leaving stray separators, or
@@ -238,13 +261,26 @@ class Stored(TempFolderCase):
         self.assertEqual(folder, db.data_dir / "updates" / "Ana _ O_Neil_")
         self.assertTrue(folder.is_dir())
 
-    def test_template_is_kept_in_the_data_folder(self):
-        """Catches: the template being lost, or kept on one computer only."""
+    def test_templates_are_kept_in_the_data_folder_in_order(self):
+        """Catches: templates being lost, reordered, or kept on one computer only."""
         db = self.open_db()
-        self.assertIsNone(db.get_template())
-        db.set_template("Hi BLANK\n[UPDATE]")
-        self.assertEqual(self.open_db(db.data_dir).get_template(), "Hi BLANK\n[UPDATE]")
-        self.assertTrue((db.data_dir / "update_template.txt").exists())
+        self.assertEqual(db.get_templates(), [])
+        saved = [{"name": "Monthly", "text": "Hi [First name] ✓"}, {"name": "Short", "text": "x"}]
+        db.set_templates(saved)
+        self.assertEqual(self.open_db(db.data_dir).get_templates(), saved)
+
+    def test_a_damaged_template_file_is_reported_not_replaced(self):
+        """Catches: a damaged file being read as 'no templates', so the next save would
+        wipe the tutor's templates."""
+        db = self.open_db()
+        path = db.data_dir / "update_templates.json"
+        path.write_text("{not json", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            db.get_templates()
+        with mock.patch.object(email_templates.messagebox, "showerror") as shown:
+            self.assertEqual(email_templates.load(db), email_templates.DEFAULT_TEMPLATES)
+        shown.assert_called_once()
+        self.assertEqual(path.read_text(encoding="utf-8"), "{not json")
 
 if __name__ == "__main__":
     unittest.main()

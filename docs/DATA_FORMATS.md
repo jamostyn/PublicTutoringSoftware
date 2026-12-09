@@ -18,7 +18,7 @@ constants at the top of `student_organizer/db.py`.
 | `problem_files/` | A copy of every uploaded problem file | `PROBLEM_FILES_DIR` |
 | `in-use.json` | While the app has the folder open: `computer` (network name), `since` (UTC, ISO 8601), `token`. Removed on closing, unless another computer has replaced it. A note from another computer makes the app ask before opening. | `in_use.NOTE` |
 | `updates/<student name>/YYYY-MM-DD update.pdf` | The notes PDF of each update written (`(2)`, `(3)`… for more than one a day). Characters not allowed in folder names become `_` (`Database.updates_folder`) | `UPDATES_DIR` |
-| `update_template.txt` | The update email's wording (UTF-8): `BLANK` = the student's name, `[UPDATE]` = the tutor's update (`email_update.NAME_MARK`, `UPDATE_MARK`). Missing means `email_update.DEFAULT_TEMPLATE` | `TEMPLATE_FILENAME` |
+| `update_templates.json` | The update email templates, UTF-8 JSON: `[{"name": ..., "text": ...}, ...]` in the tutor's order. Slots in the text are written `[Slot name]` (any capitals; list in `email_templates.SLOTS`). Missing means `email_templates.DEFAULT_TEMPLATES`; unreadable is reported and left alone. Written whole to a `.tmp` file, then swapped in | `TEMPLATES_FILENAME` |
 | `backups/organizer-YYYYMMDD-HHMMSS.db` | Copy of the database made each time an existing database is opened, before any upgrade. Newest 15 kept. | `BACKUPS_DIR`, `MAX_BACKUPS` |
 
 `.gitignore` blocks `*.db`, `problem_files/`, `backups/`, `updates/` and the template so student data

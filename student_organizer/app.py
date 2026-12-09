@@ -12,7 +12,8 @@ from .compat import (ACCENT, FILE_MANAGER, IS_MAC, IS_WIN, MOD_KEY, MOD_LABEL, M
                      RIGHT_CLICK_EVENTS, TEXT_FG, enable_dpi_awareness, open_path,
                      refresh_timezone, resource_path, set_window_icon, ui_font)
 from .contacts import as_dicts, contacts_field, describe_contact, recipients
-from .email_update import TemplateDialog, UpdateWindow
+from .email_templates import TemplatesDialog
+from .email_update import UpdateWindow
 from .datepicker import DateTimeField
 from .db import Database, NewerData
 from .practice import CompletionDialog, ProblemLibrary, assignment_label, result_text, score_of
@@ -158,7 +159,7 @@ class App(tk.Tk):
         menubar = tk.Menu(self, tearoff=False)
         filem = tk.Menu(menubar, tearoff=False)
         filem.add_command(label="Settings…", command=self._open_settings)
-        filem.add_command(label="Update email template…", command=self._edit_template)
+        filem.add_command(label="Update email templates…", command=self._edit_templates)
         filem.add_command(label="Change data folder…", command=self._choose_folder)
         filem.add_command(label=f"Open data folder in {FILE_MANAGER}", command=self._open_folder)
         filem.add_separator()
@@ -821,9 +822,9 @@ class App(tk.Tk):
             UpdateWindow(self, self.db, self.student_id,
                          on_done=lambda: (self._load_messages(), self._after_change()))
 
-    def _edit_template(self):
+    def _edit_templates(self):
         if self.db:
-            TemplateDialog(self, self.db)
+            TemplatesDialog(self, self.db)
 
     def _delete_meeting(self):
         mid = self.meetings.selected_id()

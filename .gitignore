@@ -12,7 +12,7 @@ dist/
 problem_files/
 backups/
 updates/
-update_template.txt
+update_templates.json
 in-use.json
 settings.json
 *.csv

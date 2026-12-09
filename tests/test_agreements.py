@@ -171,7 +171,7 @@ class ProjectRules(unittest.TestCase):
         lines = (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8").split()
         for needed in ("*.db", "problem_files/", "backups/", "in-use.json", "settings.json",
                        "*.csv", "*.xlsx", "*.pdf", "*.docx", f"{dbm.UPDATES_DIR}/",
-                       dbm.TEMPLATE_FILENAME):
+                       dbm.TEMPLATES_FILENAME):
             with self.subTest(line=needed):
                 self.assertIn(needed, lines)
 

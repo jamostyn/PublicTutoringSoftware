@@ -252,21 +252,39 @@ AI summary* once it ended (start + length, 60 minutes if none) over two hours ag
 summary. New **Write update** (Sessions tab, Student menu): tick sessions (those after the last
 update start ticked; upcoming ones never), tick contacts (those with an email, except the student,
 start ticked), write the update; it fills the tutor's template (`BLANK` = preferred or first name,
-`[UPDATE]` = the update, or the middle paragraph break if there is no marker), shows the addresses
+`[UPDATE]` = the update; replaced by named templates with slots, next entry), shows the addresses
 on one `; `-separated line and the email, each with Copy, saves a PDF of the sessions' AI summaries
 (contents page with page numbers and links, bookmarks, one shaded heading per session, the
 summary's formatting kept) to `updates/<student>/`, records the update (schema version 10, table
 `updates`), and logs it under Parent messages unless unticked. The template lives in the data
-folder (`update_template.txt`, edited in File → Update email template…), so it never enters the
+folder (see next entry), so it never enters the
 public repository; `.gitignore` blocks it and `updates/`.
 Touched: `sessions.py`, `pdf.py`, `notes_pdf.py`, `email_update.py` (new), `contacts.py`
 (`email_line`), `db.py`, `app.py`, `.gitignore`, tests (`test_updates_to_contacts.py`,
 `test_app_hidden.py`, `test_upgrades.py`, `test_agreements.py`), `README.md`, `CLAUDE.md`, `docs/`.
 New agreements: data-folder file names vs `.gitignore` → `tests/test_agreements.py::ProjectRules`
-(reads `db.UPDATES_DIR`, `db.TEMPLATE_FILENAME`).
+(reads `db.UPDATES_DIR`, `db.TEMPLATES_FILENAME`).
 Proof: 22 planted bugs, 22 caught. The PDF was also opened with macOS's own PDF reader (a test
 does this on Macs) and looked at as images.
 Left for the sweep: the PDF uses the built-in fonts, so characters outside Western European
 letters become a stand-in or '?' (a ROADMAP item). "My notes" are left out of the PDF on purpose
 (they are the tutor's private notes). The Status column updates when the tab reloads, not on the
 minute. The window itself has not been seen on screen.
+
+## 2026-12-09 — Several update templates with slots   [commit: the one that adds email_templates.py]
+What: replaces the single template (never released) with any number of named templates, kept in
+the data folder as `update_templates.json`. Templates use slots in square brackets, inserted with
+buttons in File → Update email templates…: `[Preferred name]` (first name if none), `[First
+name]`, `[Last name]`, `[Full name]`, `[Sessions]` (dates oldest first, each session's focus in
+brackets, year only if not this year, "and" before the last) and `[My update]` (or the middle
+paragraph break if a template has none). Capitals don't matter; other bracketed text is left
+alone. The Write update window has a Template choice. A damaged templates file is reported and
+never overwritten by an empty list. The owner's own template is not in the repository; they paste
+it into the app.
+Touched: `email_templates.py` (new), `email_update.py`, `db.py` (`get_templates`/`set_templates`),
+`app.py`, `.gitignore`, tests, `README.md`, `CLAUDE.md`, `docs/`.
+New agreements: the starting template uses only slots in `SLOTS` →
+`tests/test_updates_to_contacts.py::EmailText`.
+Proof: 14 planted bugs, 14 caught.
+Left for the sweep: renaming a slot in `SLOTS` would leave saved templates with the old name
+(they would show it as typed); the templates window can't reorder templates.

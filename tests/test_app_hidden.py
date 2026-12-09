@@ -361,7 +361,9 @@ class HiddenApp(unittest.TestCase):
         name and update not filled in, the PDF not saved in the student's updates
         folder, the update not remembered, or it not logged under Parent messages."""
         from student_organizer import email_update
-        self.db.set_template("Hi,\n\nNews about BLANK.\n\n[UPDATE]\n\nBye")
+        self.db.set_templates([{"name": "Long", "text": "Unused [My update]"},
+                               {"name": "Short", "text": "Hi,\n\nNews about [Preferred name] "
+                                                         "([Sessions]).\n\n[My update]\n\nBye"}])
         messages_before = {m["id"] for m in self.db.list_messages(self.sid)}
         win = email_update.UpdateWindow(self.app, self.db, self.sid)
         try:
@@ -369,11 +371,14 @@ class HiddenApp(unittest.TestCase):
             ticked = [s["title"] for s in win.chosen_sessions()]
             self.assertEqual(ticked, ["Algebra"])            # no update yet: every past one
             self.assertEqual([c["name"] for c in win.chosen_contacts()], ["Pat"])  # not self
+            self.assertEqual(list(win.template_combo["values"]), ["Long", "Short"])
+            win.template_var.set("Short")
             win.update_box.set("Made-up progress words.")
             win.write()
             self.assertEqual(win.to_var.get(), "pat@example.com")
             email = win.email_box.get()
-            self.assertEqual(email, "Hi,\n\nNews about Annie.\n\nMade-up progress words.\n\nBye")
+            self.assertEqual(email, "Hi,\n\nNews about Annie (Nov 15 (Algebra)).\n\n"
+                                    "Made-up progress words.\n\nBye")
             self.assertEqual(win.pdf_path.parent, self.tmp / "data" / "updates" / "Made-up Ana")
             self.assertTrue(win.pdf_path.read_bytes().startswith(b"%PDF"))
             rows = self.db.list_updates(self.sid)
@@ -391,6 +396,7 @@ class HiddenApp(unittest.TestCase):
         finally:
             win.destroy()
             self.db.conn.execute("DELETE FROM updates")
+            self.db.set_templates([])
             for m in self.db.list_messages(self.sid):
                 if m["id"] not in messages_before:
                     self.db.delete_message(m["id"])
@@ -413,6 +419,35 @@ class HiddenApp(unittest.TestCase):
             self.assertEqual(self.db.list_updates(self.sid), [])
         finally:
             win.destroy()
+
+    def test_templates_window_adds_names_and_inserts_slots(self):
+        """Catches: a new template or its edits not saved, a slot button inserting the
+        wrong text, edits lost when switching templates, or two templates allowed the
+        same name."""
+        from student_organizer import email_templates
+        self.db.set_templates([{"name": "First", "text": "one"}])
+        win = email_templates.TemplatesDialog(self.app, self.db)
+        try:
+            win.new()
+            win.name_var.set("Second")
+            win.box.set("Hi ")
+            win.box.text.mark_set("insert", "end-1c")
+            win.insert("Last name")
+            win._show(0)                       # switch away and back: edits are kept
+            win.box.set("one, edited")
+            win.name_var.set("Second")         # same name as the other one
+            with mock.patch.object(email_templates.messagebox, "showwarning") as warn:
+                win.save()
+            warn.assert_called_once()
+            win.name_var.set("First")
+            win.save()
+            self.assertEqual(self.db.get_templates(), [
+                {"name": "First", "text": "one, edited"},
+                {"name": "Second", "text": "Hi [Last name]"}])
+        finally:
+            if win.winfo_exists():
+                win.destroy()
+            self.db.set_templates([])
 
     def refuse_bad_times(self, form, field, errors_from):
         """Bad times must be refused with the form open and the text untouched."""

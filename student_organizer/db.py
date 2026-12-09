@@ -8,6 +8,7 @@ picks (``<data folder>/organizer.db``). Uploaded problem files are copied into
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
 from datetime import datetime
@@ -19,7 +20,7 @@ DB_FILENAME = "organizer.db"
 PROBLEM_FILES_DIR = "problem_files"
 BACKUPS_DIR = "backups"
 UPDATES_DIR = "updates"                    # <data folder>/updates/<student>/<date> ... .pdf
-TEMPLATE_FILENAME = "update_template.txt"  # the update email's wording, kept with the data
+TEMPLATES_FILENAME = "update_templates.json"  # the update emails' wordings, kept with the data
 MAX_BACKUPS = 15
 
 SCHEMA_VERSION = 10
@@ -502,15 +503,28 @@ class Database:
         """A path inside the data folder as stored: relative, forward slashes."""
         return Path(path).relative_to(self.data_dir).as_posix()
 
-    def get_template(self) -> str | None:
-        """The update email template, or None if none has been saved yet."""
+    def get_templates(self) -> list[dict]:
+        """The update email templates, [{"name": ..., "text": ...}, ...] in the tutor's
+        order; [] if none saved yet. Raises ValueError if the file can't be read, so a
+        damaged file is reported instead of being replaced by an empty list."""
+        path = self.data_dir / TEMPLATES_FILENAME
         try:
-            return (self.data_dir / TEMPLATE_FILENAME).read_text(encoding="utf-8")
+            data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return None
+            return []
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{path.name} can't be read: {exc}") from exc
+        if not isinstance(data, list):
+            raise ValueError(f"{path.name} is not a list of templates")
+        return [{"name": str(t.get("name", "")), "text": str(t.get("text", ""))}
+                for t in data if isinstance(t, dict)]
 
-    def set_template(self, text: str) -> None:
-        (self.data_dir / TEMPLATE_FILENAME).write_text(text, encoding="utf-8")
+    def set_templates(self, templates: list[dict]) -> None:
+        path = self.data_dir / TEMPLATES_FILENAME
+        temp = path.with_suffix(".tmp")         # write whole, then swap: never half a file
+        temp.write_text(json.dumps([{"name": t["name"], "text": t["text"]} for t in templates],
+                                   ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.replace(path)
 
     # -- parent messages --------------------------------------------------
     MESSAGE_FIELDS = ("sent_at", "recipient", "channel", "subject", "body", "body_rich")
