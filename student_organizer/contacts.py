@@ -1,0 +1,76 @@
+"""A student's associated contacts: how they are worded, checked and edited.
+
+A contact is a dict (or database row) with the keys in ``Database.CONTACT_FIELDS``.
+The contact can be the student themself (relationship ``SELF``); their name may
+then be left blank, because it is the student's own.
+"""
+
+from __future__ import annotations
+
+from .db import PARENT, Database
+from .widgets import FormDialog
+
+SELF = "Student themself"
+# Suggestions only: any other relationship can be typed in.
+RELATIONSHIPS = [SELF, PARENT, "Mother", "Father", "Guardian", "Grandparent", "Sibling",
+                 "Counselor", "Other"]
+
+CONTACT_FIELDS = [
+    {"key": "relationship", "label": "Relationship to student", "kind": "combo",
+     "options": RELATIONSHIPS},
+    {"key": "name", "label": "Name (blank if the student)"},
+    {"key": "email", "label": "Email"},
+    {"key": "phone", "label": "Phone"},
+]
+
+
+def validate_contact(v: dict) -> dict:
+    if not v["relationship"]:
+        raise ValueError("Choose or type the contact's relationship to the student.")
+    if v["relationship"] == SELF:
+        if not (v["email"] or v["phone"]):
+            raise ValueError("Enter an email or phone number for the student.")
+    elif not v["name"]:
+        raise ValueError("Enter the contact's name.")
+    return v
+
+
+def contact_name(contact, student_name: str = "") -> str:
+    """The contact's name; the student's own when the contact is the student."""
+    return contact["name"] or (student_name if contact["relationship"] == SELF else "")
+
+
+def describe_contact(contact, student_name: str = "") -> str:
+    """One line, e.g. 'Pat Jones (Mother)  ·  pat@example.com  ·  555-0100'."""
+    name = contact_name(contact, student_name)
+    who = f"{name} ({contact['relationship']})" if name else contact["relationship"]
+    return "  ·  ".join(x for x in (who, contact["email"], contact["phone"]) if x)
+
+
+def recipients(contacts, student_name: str) -> list[str]:
+    """Suggestions for a message's 'To' box. The first one is the default, so
+    other people come before the student themself."""
+    ordered = sorted(contacts, key=lambda c: c["relationship"] == SELF)
+    out: list[str] = []
+    for c in ordered:
+        out += [x for x in (contact_name(c, student_name), c["email"], c["phone"])
+                if x and x not in out]
+    return out
+
+
+def edit_contact(parent, contact: dict | None = None) -> dict | None:
+    """Open the contact form. Returns the contact, or None if cancelled."""
+    dlg = FormDialog(parent, "Edit contact" if contact else "Add contact", CONTACT_FIELDS,
+                     initial=contact, validate=validate_contact)
+    return dlg.result
+
+
+def contacts_field() -> dict:
+    """The 'Associated contacts' box on the student form."""
+    return {"key": "contacts", "label": "Associated contacts", "kind": "records",
+            "edit": edit_contact, "describe": describe_contact, "add_label": "Add contact…"}
+
+
+def as_dicts(rows) -> list[dict]:
+    """Database rows -> plain contacts the form can edit."""
+    return [{k: r[k] for k in Database.CONTACT_FIELDS} for r in rows]

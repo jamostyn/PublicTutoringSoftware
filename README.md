@@ -1,0 +1,246 @@
+# Student Organizer
+
+A desktop app for Windows and macOS for keeping track of tutoring clients:
+
+1. **Meetings**: when you met, how long, the focus, and the AI summary (paste it in).
+2. **Parent messages**: what you sent, to whom, how (email/text/call) and when.
+3. **Practice assignments**: a checklist of SAT assignments per student, showing when each
+   was done, whether it was homework or in session, and how they did.
+
+It's pure Python with no extra packages to install (it uses Tkinter and SQLite, which come with Python).
+
+## Where the data lives
+
+The first time you open the app, it asks you to **choose a data folder**. Everything about your
+students goes in that folder and nowhere else:
+
+```
+<your data folder>/
+    organizer.db        all students, meetings, messages, problems and attempts
+    problem_files/      copies of every problem file you upload
+    backups/            automatic copy of organizer.db each time the app opens (newest 15 kept)
+    in-use.json         which computer has the app open right now (removed on closing)
+```
+
+The program folder (this one) never holds student data. The only other thing the app writes is
+a small `settings.json` that remembers the data folder's path. It lives in
+`%APPDATA%\StudentOrganizer` on Windows and `~/Library/Application Support/StudentOrganizer`
+on a Mac.
+To switch folders, open **Settings** (**File → Settings…**, or **Settings…** in the app menu / Cmd+, on a
+Mac) and click **Change…**. **File → Change data folder…** does the same. If you pick a folder that already has an
+`organizer.db`, the app opens it.
+
+Settings also sets the **start time of a new meeting** (5:00 PM to begin with). It is kept on each
+computer, so set it on both if you change it.
+
+**Moving between Windows and Mac:** the data folder works on both. Copy the whole folder to the
+other computer (or keep it on a USB drive), open the app there, and choose that folder. If you
+keep it in a synced folder such as Google Drive, OneDrive, iCloud Drive or Dropbox, only have the
+app open on one computer at a time and let the sync finish before opening it on the other, or one
+computer's changes can be lost. Make the folder available offline on both computers. If the app is
+still open on the other computer (or it closed unexpectedly there), the app warns you and asks
+before opening the data. That warning depends on the sync, so it can come late.
+
+## Development copy (updates itself)
+
+For the owner's own computers. The program folder is a copy of the GitHub project, and
+**Check for updates** (bottom right of the window, or in the Help menu) fetches whatever is newest on
+its `main` branch. If there is something new, it lists the changes and offers to restart and apply
+them. If the new version can't start on that computer, the old one is put back.
+
+**Set up a Mac** (Python with Tkinter needed, see below). In Terminal:
+
+```
+git clone https://github.com/jamostyn/PublicTutoringSoftware.git "$HOME/Student Organizer"
+```
+
+Then double-click `Student Organizer.command` in the new `Student Organizer` folder in your home
+folder.
+
+**Set up a PC.** Install Python from [python.org](https://www.python.org/downloads/) and Git from
+[git-scm.com](https://git-scm.com/download/win), open a new PowerShell window, and run:
+
+```
+git clone https://github.com/jamostyn/PublicTutoringSoftware.git "$HOME\Student Organizer"
+powershell -ExecutionPolicy Bypass -File "$HOME\Student Organizer\install_shortcuts.ps1"
+```
+
+Git asks you to sign in to GitHub the first time and remembers it. Being signed in on the GitHub
+website alone is not enough.
+
+- Use this folder only for running the app. A folder where features are being built won't update
+  itself, so that unfinished work is never overwritten.
+- Update both computers. If one has newer data than its app understands, the app says so and leaves
+  the data alone until you update it.
+- If the app ever won't open, run `git pull` in the folder.
+- Help → About shows which version a computer has.
+
+Packaged apps (the `.exe` and `.app` below) have no update button; they are replaced whole.
+
+## Running it on Windows
+
+Needs Python 3.10 or newer from [python.org](https://www.python.org/downloads/).
+
+**Quickest:** double-click `Student Organizer.pyw`.
+
+**Like a normal app (Start menu + Desktop icon):** right-click `install_shortcuts.ps1` →
+*Run with PowerShell*, or run:
+
+```
+powershell -ExecutionPolicy Bypass -File install_shortcuts.ps1
+```
+
+After that, search "Student Organizer" in the Start menu. You can right-click the result to pin it to
+the taskbar.
+
+**Optional standalone .exe** (doesn't need Python to run; installs PyInstaller):
+
+```
+powershell -ExecutionPolicy Bypass -File build_exe.ps1
+```
+
+This builds `dist\StudentOrganizer\StudentOrganizer.exe` and points the shortcuts at it.
+
+## Running it on a Mac
+
+Needs Python 3.10 or newer **with Tkinter**. The installer from
+[python.org](https://www.python.org/downloads/) includes it. With Homebrew, run
+`brew install python python-tk`. (The Python that comes with Xcode's command-line tools has an
+old Tk and isn't recommended.)
+
+**Quickest**, from Terminal in this folder:
+
+```
+python3 run.py
+```
+
+**Double-click from Finder:** make the launcher runnable once, then double-click
+`Student Organizer.command`:
+
+```
+chmod +x "Student Organizer.command"
+```
+
+The Terminal window that appears closes by itself after a few seconds, once the app is running.
+If the app can't start, the window stays open and shows why.
+
+**Like a normal Mac app:** build `Student Organizer.app`, then drag it from `dist` into
+Applications:
+
+```
+bash build_mac.sh
+```
+
+The first time you open the built app, macOS may say it's from an unidentified developer.
+Right-click the app and choose *Open* to allow it.
+
+On a Mac the shortcuts use Cmd where Windows uses Ctrl, and right-click also works as
+Control-click.
+
+## Using it
+
+- **Students**: *+ New student* (Ctrl+N, or Cmd+N on a Mac). Untick *Active student* to hide someone without
+  deleting their history. Use *Show inactive students* to see them again.
+- **Preferred name** (optional): shown in brackets after the student's name, and found by the
+  search box.
+- **Associated contacts**: click *Add contact…* on the student form, as many times as you need.
+  Choose the relationship (*Mother*, *Guardian*, …), type your own, or choose *Student themself*
+  for the student's own email or phone. Contacts show on the Overview tab, and the search box
+  finds students by a contact's name.
+- **Graduation date**: enter it on the student form as `2028`, `June 2028`, `6/2028` or
+  `6/10/2028`. The app works out their year in school (Freshman, Sophomore, Junior, Senior,
+  middle-school grades, or Graduated) and shows it next to the box as you type, in the student
+  list, under their name, and on the Overview tab. It updates by itself each school year
+  (school years run July 1 to June 30).
+- **Subjects**: the list starts as ACT, SAT, Success Skills and Leadership Development. Tick every subject you tutor the student in on their New/Edit form. Click
+  *Edit list…* there (or use **Student → Edit subject list…**) to add, rename, reorder or
+  delete subjects. Renaming a subject updates every student who has it. The box under the
+  search bar shows only the students in one subject.
+- **Tags**: labels of your own for students. The list starts with *Before Software*. Tick tags on
+  a student's New/Edit form; *Edit list…* there (or **Student → Edit tag list…**) adds, renames,
+  reorders or deletes them. The second box under the search bar shows only students with one tag.
+- **Meetings tab**: *+ Log meeting* (Ctrl+M). Paste the AI summary with *Paste from clipboard*.
+  Double-click a meeting to edit it.
+- **Parent Messages tab**: *+ Log message* (Ctrl+P). The *To* box suggests the names,
+  emails and phones of the student's contacts.
+- **Practice tab**: a checklist of every assignment for the selected student, grouped
+  Section → Topic → assignment (Easy 1, Medium 2…). Each topic and section shows "x/y done"
+  and the average score.
+  - First time: click *Problem library…* → *Upload problem file…* and choose your SAT
+    assignment sheet (CSV). Only the first column is read. Any score columns in the sheet are
+    ignored.
+  - Double-click an assignment (or select it and click *+ Log completion*) to record:
+    the date, **Homework** or **In session**, number of questions, and
+    **questions missed** (homework) or **needed review** (session). The score is worked out for you.
+  - Green rows scored 80% or better and orange rows scored below 80%. *Show* filters to
+    *Not done yet*, *Done*, or *Needs work*.
+  - **Planning**: select an assignment and click *+ Next session* or *+ Homework* (or
+    right-click it). It goes into the **Up next** panel on the right, numbered in order. Use
+    ↑/↓ to reorder and *Remove* to drop it. The checklist's *Planned* column shows
+    "Session #2", "HW #1", and so on, and *Show → Planned* lists only planned items.
+  - Double-click an Up next item (or click *Done…*) to log it. The form starts on In session or
+    Homework to match how you planned it. When you save, the item leaves Up next by itself,
+    and logging the same assignment from the checklist clears it too.
+  - The Overview tab shows what's up next for the student.
+  - Redoing an assignment adds another entry ("✓ Done ×2"). The list shows the latest one and
+    the History panel underneath shows them all (double-click a history entry to edit it).
+- **Dates and times** (meetings, parent messages and completed assignments): click the date to
+  choose it from a calendar, type the time (`4:30`) and pick AM or PM. Typing `4:30 pm` or `16:30`
+  moves the AM/PM choice for you. A time the app can't read, or one that contradicts the AM/PM
+  choice, can't be saved; what you typed is left as it is for you to fix.
+- **Your time zone** is the computer's, shown at the bottom of the window. The app checks it every
+  minute (not while a form is open). When it changes, every time on screen changes with it: a
+  meeting logged at 4:30 PM in New York shows as 13:30 in Los Angeles.
+- **A student's time zone** (optional): choose it on the student form. The Overview tab then shows
+  their time now, and the Meetings tab shows each meeting in their time as well as yours.
+- **Times saved before time zones were added** are taken to be in the zone of the computer that
+  first opens the data folder with this version. Update every computer that shares the folder.
+- Click any column header to sort by it.
+
+## Practice-problem files (scaffold)
+
+`student_organizer/importers.py` handles reading uploaded files into problems. Right now it reads:
+
+- **Outline CSV** (the SAT tracking sheet). The first column has a section in caps (`MATH`,
+  `READING`), then topic names, each followed by `Easy 1`, `Medium 2`, `Hard 3`, etc.
+- **CSV** with a header row. It recognises columns such as `Number`/`#`, `Question`/`Prompt`,
+  `Answer`/`Solution`, `Topic`/`Skill`, `Difficulty`/`Level`.
+- **TXT**, one problem per line.
+
+Any other file type (PDF, Word, etc.) is still uploaded and saved, and you can add its problems by
+hand. Once the real problem-file format is settled, add a parser to `PARSERS` in `importers.py`.
+Nothing else needs to change.
+
+## Project layout
+
+```
+run.py                      start the app on any system (python run.py)
+Student Organizer.pyw       Windows launcher (no console window)
+Student Organizer.command   Mac launcher (double-click in Finder)
+install_shortcuts.ps1       Windows: Start menu + Desktop shortcuts
+build_exe.ps1               Windows: optional standalone .exe
+build_mac.sh                Mac: builds Student Organizer.app
+assets/                     app.ico (Windows), app.icns + app.png (Mac)
+                            regenerate with: python tools/make_icon.py
+    timezones/              time zone rules, copied by tools/update_timezones.py
+student_organizer/
+    app.py                  main window
+    db.py                   SQLite storage, schema, upgrades, backups
+    practice.py             problem library + log-completion dialog
+    updates.py              fetches updates for a development copy
+    update_button.py        the Check for updates button
+    importers.py            problem-file parsers (extend here)
+    school.py               graduation date -> year in school
+    name_lists.py           subject list and tag list editor
+    datepicker.py           pop-up calendar, typed time, AM/PM
+    times.py                stored times, typed times and time zones
+    contacts.py             associated contacts: form, checks and wording
+    widgets.py              shared UI pieces
+    settings_dialog.py      the Settings window
+    in_use.py               notices the data is open on another computer
+    compat.py               everything that differs between Windows and Mac
+    config.py               remembers the data folder path
+tests/                      automatic checks: python3 -m unittest discover -s tests -t .
+docs/                       how the code is organised, data formats, known issues
+CLAUDE.md                   notes for continuing development with Claude Code
+```

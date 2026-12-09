@@ -1,0 +1,38 @@
+name: Tests
+
+# Runs the test suite on Windows and a Mac for every pull request and every
+# push to main. (Pushes to other branches are covered by their pull request;
+# testing both would run everything twice.)
+# Tests only: nothing is built or released. Uses made-up data only.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false   # one system failing should not hide the other's result
+      matrix:
+        os: [windows-latest, macos-latest]
+        # 3.10 is the oldest Python the README supports; 3.x is the newest release.
+        python-version: ['3.10', '3.x']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Get the source
+        uses: actions/checkout@v4
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      # The window tests skip themselves when Tk is missing. Here that would
+      # hide a real gap, so fail loudly first instead.
+      - name: Check Tk works
+        run: python -c "import tkinter; root = tkinter.Tk(); root.withdraw(); print('Tk', tkinter.TkVersion); root.destroy()"
+      - name: Tests
+        run: python -m unittest discover -s tests -t . -v

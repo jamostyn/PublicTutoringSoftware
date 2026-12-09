@@ -1,0 +1,794 @@
+"""SQLite storage layer.
+
+All student data lives in a single SQLite file inside the data folder the user
+picks (``<data folder>/organizer.db``). Uploaded problem files are copied into
+``<data folder>/problem_files/`` and automatic backups go to
+``<data folder>/backups/``. Nothing is ever written next to the program itself.
+"""
+
+from __future__ import annotations
+
+import shutil
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from .times import local_offset, now_str, to_local, to_utc
+
+DB_FILENAME = "organizer.db"
+PROBLEM_FILES_DIR = "problem_files"
+BACKUPS_DIR = "backups"
+MAX_BACKUPS = 15
+
+SCHEMA_VERSION = 8
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS students (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL,
+    preferred_name TEXT DEFAULT '',         -- optional, e.g. a nickname
+    grade         TEXT DEFAULT '',          -- legacy; replaced by grad_date
+    grad_date     TEXT DEFAULT '',          -- 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD'
+    time_zone     TEXT DEFAULT '',          -- optional, e.g. 'America/New_York'
+    school        TEXT DEFAULT '',          -- legacy; no longer shown
+    parent_name   TEXT DEFAULT '',          -- legacy; replaced by contacts
+    parent_email  TEXT DEFAULT '',          -- legacy; replaced by contacts
+    parent_phone  TEXT DEFAULT '',          -- legacy; replaced by contacts
+    notes         TEXT DEFAULT '',          -- legacy; old notes shown, not editable
+    active        INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT NOT NULL
+);
+
+-- People to get in touch with about a student (can be the student themself).
+CREATE TABLE IF NOT EXISTS contacts (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id    INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    relationship  TEXT NOT NULL DEFAULT '', -- free text; contacts.py suggests some
+    name          TEXT DEFAULT '',          -- may be blank when it is the student
+    email         TEXT DEFAULT '',
+    phone         TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_contacts_student ON contacts(student_id);
+
+CREATE TABLE IF NOT EXISTS meetings (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id    INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    meeting_at    TEXT NOT NULL,            -- 'YYYY-MM-DD HH:MM' as entered
+    utc_offset    INTEGER,                  -- minutes, where it was entered
+    duration_min  INTEGER,
+    title         TEXT DEFAULT '',
+    ai_summary    TEXT DEFAULT '',
+    notes         TEXT DEFAULT '',
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id    INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    sent_at       TEXT NOT NULL,            -- 'YYYY-MM-DD HH:MM' as entered
+    utc_offset    INTEGER,                  -- minutes, where it was entered
+    recipient     TEXT DEFAULT '',
+    channel       TEXT DEFAULT 'Email',
+    subject       TEXT DEFAULT '',
+    body          TEXT DEFAULT '',
+    created_at    TEXT NOT NULL
+);
+
+-- Practice problems scaffold ------------------------------------------------
+-- A problem set usually corresponds to one uploaded file.
+CREATE TABLE IF NOT EXISTS problem_sets (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL,
+    subject       TEXT DEFAULT '',
+    source_file   TEXT DEFAULT '',          -- path relative to data folder
+    notes         TEXT DEFAULT '',
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS problems (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    set_id        INTEGER NOT NULL REFERENCES problem_sets(id) ON DELETE CASCADE,
+    section       TEXT DEFAULT '',          -- e.g. Math / Reading
+    number        TEXT DEFAULT '',          -- assignment name, e.g. 'Hard 2'
+    prompt        TEXT DEFAULT '',
+    answer        TEXT DEFAULT '',
+    topic         TEXT DEFAULT '',
+    difficulty    TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS attempts (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id    INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    problem_id    INTEGER NOT NULL REFERENCES problems(id) ON DELETE CASCADE,
+    attempted_at  TEXT NOT NULL,            -- 'YYYY-MM-DD HH:MM' as entered
+    utc_offset    INTEGER,                  -- minutes, where it was entered
+    context       TEXT DEFAULT 'Homework',  -- 'Homework' or 'Session'
+    num_questions INTEGER,                  -- questions in the assignment
+    num_missed    INTEGER,                  -- HW: missed; Session: needed review
+    correct       INTEGER,                  -- legacy: 1 / 0 / NULL
+    score         REAL,                     -- optional 0-100
+    time_spent_min REAL,
+    student_answer TEXT DEFAULT '',
+    notes         TEXT DEFAULT ''
+);
+
+-- Subjects you tutor (editable list) and which ones each student takes.
+CREATE TABLE IF NOT EXISTS subjects (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    name      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    position  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS student_subjects (
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    PRIMARY KEY (student_id, subject_id)
+);
+
+-- Tags (editable list, e.g. 'Before Software') and which students have them.
+CREATE TABLE IF NOT EXISTS tags (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    name      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    position  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS student_tags (
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    tag_id     INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (student_id, tag_id)
+);
+
+-- Planned work: assignments queued for the next session(s) or given as homework.
+-- An item stays "open" until a completion is logged for that assignment.
+CREATE TABLE IF NOT EXISTS plan_items (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id      INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    problem_id      INTEGER NOT NULL REFERENCES problems(id) ON DELETE CASCADE,
+    kind            TEXT NOT NULL DEFAULT 'Session',   -- 'Session' or 'Homework'
+    position        INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL,
+    utc_offset      INTEGER,                  -- minutes, where it was entered
+    done_attempt_id INTEGER REFERENCES attempts(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_plan_student ON plan_items(student_id, kind, position);
+
+CREATE INDEX IF NOT EXISTS idx_meetings_student ON meetings(student_id, meeting_at);
+CREATE INDEX IF NOT EXISTS idx_messages_student ON messages(student_id, sent_at);
+CREATE INDEX IF NOT EXISTS idx_problems_set ON problems(set_id);
+CREATE INDEX IF NOT EXISTS idx_attempts_student ON attempts(student_id, attempted_at);
+"""
+
+# The time each table is about. It is stored as entered, next to the UTC offset it was
+# entered in (utc_offset); see times.py.
+TIMES = {"meetings": "meeting_at", "messages": "sent_at", "attempts": "attempted_at",
+         "plan_items": "created_at"}
+
+
+def _shown(table: str, alias: str = "") -> str:
+    """SQL: the table's time in the user's current zone, under its own name. Put it
+    BEFORE '*' -- a row looked up by name gives the first match."""
+    col = TIMES[table]
+    return f"to_local({alias}{col}, {alias}utc_offset) AS {col}"
+
+
+def _moment(table: str, alias: str = "") -> str:
+    """SQL: the table's time as an exact moment, for sorting and comparing."""
+    return f"to_utc({alias}{TIMES[table]}, {alias}utc_offset)"
+
+
+# Starting subject list for a brand-new data folder (editable in the app).
+DEFAULT_SUBJECTS = ["ACT", "SAT", "Success Skills", "Leadership Development"]
+
+# Starting tag list, added once to every data folder (new or upgraded).
+DEFAULT_TAGS = ["Before Software"]
+
+# The two editable name lists: kind -> (list table, link table, link column).
+LISTS = {"subject": ("subjects", "student_subjects", "subject_id"),
+         "tag": ("tags", "student_tags", "tag_id")}
+
+# The starting list before version 6. Only used to clear unused ones out of
+# existing data folders, once.
+RETIRED_SUBJECTS = [
+    "SAT Math", "SAT Reading & Writing", "ACT Math", "ACT English", "ACT Reading",
+    "ACT Science", "PSAT", "Algebra", "Geometry", "Precalculus", "Calculus",
+    "Chemistry", "Physics", "Biology", "Essay Writing", "College Essays",
+]
+
+# Relationship given to contacts made from the old parent name/email/phone fields.
+PARENT = "Parent"
+
+# How many questions an attempt covers, and how many were right. Older rows that
+# only have correct=1/0 count as a single question.
+QUESTIONS_EXPR = ("CASE WHEN a.num_questions > 0 THEN a.num_questions "
+                  "WHEN a.correct IS NOT NULL THEN 1 END")
+RIGHT_EXPR = ("CASE WHEN a.num_questions > 0 THEN a.num_questions - COALESCE(a.num_missed, 0) "
+              "WHEN a.correct IS NOT NULL THEN a.correct END")
+
+
+class NewerData(Exception):
+    """The data folder was last used by a newer version of the app."""
+
+
+class Database:
+    def __init__(self, data_dir: Path):
+        self.data_dir = Path(data_dir)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        (self.data_dir / PROBLEM_FILES_DIR).mkdir(exist_ok=True)
+        self.path = self.data_dir / DB_FILENAME
+        if self.path.exists():
+            self._refuse_newer()
+            self._backup()
+        self.conn = sqlite3.connect(self.path)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.create_function("to_local", 2, to_local)
+        self.conn.create_function("to_utc", 2, to_utc)
+        self.conn.create_function("local_offset", 1, local_offset)
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        had_subjects = self._has_table("subjects")
+        had_contacts = self._has_table("contacts")
+        had_tags = self._has_table("tags")
+        self.conn.executescript(SCHEMA)
+        self._migrate()
+        self._fill_offsets()
+        if not had_subjects:
+            self.conn.executemany("INSERT OR IGNORE INTO subjects (name, position) VALUES (?, ?)",
+                                  [(n, i) for i, n in enumerate(DEFAULT_SUBJECTS, start=1)])
+        if not had_tags:
+            self.conn.executemany("INSERT OR IGNORE INTO tags (name, position) VALUES (?, ?)",
+                                  [(n, i) for i, n in enumerate(DEFAULT_TAGS, start=1)])
+        if not had_contacts:  # data folder from before version 6 (no-op on a new one)
+            self._convert_parents()
+            if had_subjects:
+                self._replace_default_subjects()
+        self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        self.conn.commit()
+
+    # -- housekeeping -----------------------------------------------------
+    def _has_table(self, name: str) -> bool:
+        return self.conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                                 (name,)).fetchone() is not None
+
+    def _refuse_newer(self) -> None:
+        """An older app would quietly drop what it doesn't know about, so don't open it."""
+        conn = sqlite3.connect(self.path)
+        try:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+        finally:
+            conn.close()
+        if version > SCHEMA_VERSION:
+            raise NewerData("This data was last used by a newer version of the app. Update the "
+                            "app on this computer, then open it again.\n\n"
+                            "Nothing was changed.")
+
+    def _backup(self) -> None:
+        """Copy the database to backups/ each time it's opened; keep the newest few."""
+        backups = self.data_dir / BACKUPS_DIR
+        backups.mkdir(exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        try:
+            src = sqlite3.connect(self.path)
+            dst = sqlite3.connect(backups / f"organizer-{stamp}.db")
+            with dst:
+                src.backup(dst)
+            src.close()
+            dst.close()
+        except sqlite3.Error:
+            return
+        old = sorted(backups.glob("organizer-*.db"))
+        for f in old[:-MAX_BACKUPS]:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+    def _migrate(self) -> None:
+        """Add columns introduced after a data folder was first created."""
+        wanted = {
+            "students": [("grad_date", "TEXT DEFAULT ''"),
+                         ("preferred_name", "TEXT DEFAULT ''"),
+                         ("time_zone", "TEXT DEFAULT ''")],
+            "meetings": [("utc_offset", "INTEGER")],
+            "messages": [("utc_offset", "INTEGER")],
+            "plan_items": [("utc_offset", "INTEGER")],
+            "problems": [("section", "TEXT DEFAULT ''")],
+            "attempts": [("context", "TEXT DEFAULT 'Homework'"),
+                         ("num_questions", "INTEGER"), ("num_missed", "INTEGER"),
+                         ("utc_offset", "INTEGER")],
+        }
+        for table, cols in wanted.items():
+            have = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            for name, decl in cols:
+                if name not in have:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+                    if (table, name) == ("students", "grad_date"):
+                        self._convert_grades()
+
+    def _fill_offsets(self) -> None:
+        """Times saved before version 7 (or since, by an older copy of the app) don't say
+        which zone they were entered in: take it to be this computer's."""
+        for table, col in TIMES.items():
+            self.conn.execute(f"UPDATE {table} SET utc_offset = local_offset({col}) "
+                              "WHERE utc_offset IS NULL")
+
+    def _convert_grades(self) -> None:
+        """One-time upgrade: turn the old 'grade' field into a graduation year."""
+        from .school import grad_from_grade
+        rows = self.conn.execute(
+            "SELECT id, grade, notes FROM students WHERE COALESCE(grade, '') != ''").fetchall()
+        for r in rows:
+            grad = grad_from_grade(r["grade"])
+            if grad:
+                self.conn.execute("UPDATE students SET grad_date = ? WHERE id = ?", (grad, r["id"]))
+            else:  # e.g. 'Gap year' / 'College' -- keep it in the notes so nothing is lost
+                note = (r["notes"] or "").rstrip()
+                note = (note + "\n\n" if note else "") + f"(Old grade setting: {r['grade']})"
+                self.conn.execute("UPDATE students SET notes = ? WHERE id = ?", (note, r["id"]))
+
+    def _convert_parents(self) -> None:
+        """One-time upgrade: copy the old parent fields into a contact. The old
+        columns are left as they were."""
+        self.conn.execute(
+            "INSERT INTO contacts (student_id, relationship, name, email, phone) "
+            "SELECT id, ?, COALESCE(parent_name, ''), COALESCE(parent_email, ''), "
+            "COALESCE(parent_phone, '') FROM students WHERE COALESCE(parent_name, '') || "
+            "COALESCE(parent_email, '') || COALESCE(parent_phone, '') != ''", (PARENT,))
+
+    def _replace_default_subjects(self) -> None:
+        """One-time upgrade: put the new starting subjects first and drop the old
+        ones nobody takes. Subjects in use, or added by the user, are kept."""
+        self.conn.executemany(
+            "DELETE FROM subjects WHERE name = ? "
+            "AND id NOT IN (SELECT subject_id FROM student_subjects)",
+            [(n,) for n in RETIRED_SUBJECTS])
+        self.conn.execute("UPDATE subjects SET position = position + ?", (len(DEFAULT_SUBJECTS),))
+        for i, name in enumerate(DEFAULT_SUBJECTS, start=1):
+            self.conn.execute("INSERT OR IGNORE INTO subjects (name) VALUES (?)", (name,))
+            self.conn.execute("UPDATE subjects SET position = ? WHERE name = ?", (i, name))
+
+    def close(self) -> None:
+        self.conn.close()
+
+    @staticmethod
+    def _with_offset(table: str, values: dict) -> dict:
+        """Record the zone along with a time entered now."""
+        col = TIMES.get(table)
+        return {**values, "utc_offset": local_offset(values[col])} if col in values else values
+
+    def _insert(self, table: str, values: dict) -> int:
+        values = self._with_offset(table, values)
+        cols = ", ".join(values)
+        marks = ", ".join("?" for _ in values)
+        cur = self.conn.execute(
+            f"INSERT INTO {table} ({cols}) VALUES ({marks})", list(values.values())
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def _update(self, table: str, row_id: int, values: dict) -> None:
+        values = self._with_offset(table, values)
+        sets = ", ".join(f"{k} = ?" for k in values)
+        self.conn.execute(
+            f"UPDATE {table} SET {sets} WHERE id = ?", [*values.values(), row_id]
+        )
+        self.conn.commit()
+
+    def _delete(self, table: str, row_id: int) -> None:
+        self.conn.execute(f"DELETE FROM {table} WHERE id = ?", (row_id,))
+        self.conn.commit()
+
+    def _get(self, table: str, row_id: int):
+        cols = f"{_shown(table)}, *" if table in TIMES else "*"
+        return self.conn.execute(f"SELECT {cols} FROM {table} WHERE id = ?", (row_id,)).fetchone()
+
+    # -- students ---------------------------------------------------------
+    STUDENT_FIELDS = ("name", "preferred_name", "grad_date", "time_zone", "active")
+
+    def list_students(self, include_inactive: bool = False, search: str = "",
+                      subject: str = "", tag: str = ""):
+        sql = "SELECT * FROM students WHERE 1=1"
+        args: list = []
+        for kind, name in (("subject", subject), ("tag", tag)):
+            if name:
+                table, link, col = LISTS[kind]
+                sql += (f" AND id IN (SELECT l.student_id FROM {link} l "
+                        f"JOIN {table} t ON t.id = l.{col} WHERE t.name = ?)")
+                args.append(name)
+        if not include_inactive:
+            sql += " AND active = 1"
+        if search:
+            sql += (" AND (name LIKE ? OR preferred_name LIKE ? OR id IN "
+                    "(SELECT student_id FROM contacts WHERE name LIKE ?))")
+            args += [f"%{search}%"] * 3
+        sql += " ORDER BY name COLLATE NOCASE"
+        return self.conn.execute(sql, args).fetchall()
+
+    def get_student(self, sid: int):
+        return self._get("students", sid)
+
+    def add_student(self, **fields) -> int:
+        data = {k: fields[k] for k in self.STUDENT_FIELDS if k in fields}
+        data["created_at"] = now_str()
+        return self._insert("students", data)
+
+    def update_student(self, sid: int, **fields) -> None:
+        self._update("students", sid, {k: fields[k] for k in self.STUDENT_FIELDS if k in fields})
+
+    def delete_student(self, sid: int) -> None:
+        self._delete("students", sid)
+
+    def student_stats(self, sid: int) -> dict:
+        q = self.conn.execute
+        meetings = q(f"SELECT COUNT(*), to_local(MAX({_moment('meetings')}), 0), COALESCE(SUM(duration_min),0) "
+                     "FROM meetings WHERE student_id = ?", (sid,)).fetchone()
+        msgs = q(f"SELECT COUNT(*), to_local(MAX({_moment('messages')}), 0) "
+                 "FROM messages WHERE student_id = ?",
+                 (sid,)).fetchone()
+        att = q(f"SELECT COUNT(*), SUM({RIGHT_EXPR}), SUM({QUESTIONS_EXPR}) "
+                "FROM attempts a WHERE a.student_id = ?", (sid,)).fetchone()
+        graded = att[2] or 0
+        return {
+            "meeting_count": meetings[0],
+            "last_meeting": meetings[1],
+            "total_minutes": meetings[2],
+            "message_count": msgs[0],
+            "last_message": msgs[1],
+            "attempt_count": att[0],
+            "accuracy": (att[1] or 0) / graded if graded else None,
+        }
+
+    # -- contacts ---------------------------------------------------------
+    CONTACT_FIELDS = ("relationship", "name", "email", "phone")
+
+    def list_contacts(self, sid: int):
+        return self.conn.execute(
+            "SELECT * FROM contacts WHERE student_id = ? ORDER BY id", (sid,)).fetchall()
+
+    def set_student_contacts(self, sid: int, contacts: list[dict]) -> None:
+        """Replace a student's contacts with this list, in this order."""
+        cols = self.CONTACT_FIELDS
+        self.conn.execute("DELETE FROM contacts WHERE student_id = ?", (sid,))
+        self.conn.executemany(
+            f"INSERT INTO contacts (student_id, {', '.join(cols)}) "
+            f"VALUES (?, {', '.join('?' for _ in cols)})",
+            [(sid, *(c.get(k) or "" for k in cols)) for c in contacts])
+        self.conn.commit()
+
+    # -- meetings ---------------------------------------------------------
+    MEETING_FIELDS = ("meeting_at", "duration_min", "title", "ai_summary", "notes")
+
+    def list_meetings(self, sid: int):
+        return self.conn.execute(
+            f"SELECT {_shown('meetings')}, * FROM meetings WHERE student_id = ? "
+            f"ORDER BY {_moment('meetings')} DESC", (sid,)).fetchall()
+
+    def last_meetings(self) -> dict:
+        """{student_id: when they last met}"""
+        return dict(self.conn.execute(
+            f"SELECT student_id, to_local(MAX({_moment('meetings')}), 0) FROM meetings "
+            "GROUP BY student_id").fetchall())
+
+    def get_meeting(self, mid: int):
+        return self._get("meetings", mid)
+
+    def add_meeting(self, sid: int, **fields) -> int:
+        data = {k: fields[k] for k in self.MEETING_FIELDS if k in fields}
+        data.update(student_id=sid, created_at=now_str())
+        return self._insert("meetings", data)
+
+    def update_meeting(self, mid: int, **fields) -> None:
+        self._update("meetings", mid, {k: fields[k] for k in self.MEETING_FIELDS if k in fields})
+
+    def delete_meeting(self, mid: int) -> None:
+        self._delete("meetings", mid)
+
+    # -- parent messages --------------------------------------------------
+    MESSAGE_FIELDS = ("sent_at", "recipient", "channel", "subject", "body")
+
+    def list_messages(self, sid: int):
+        return self.conn.execute(
+            f"SELECT {_shown('messages')}, * FROM messages WHERE student_id = ? "
+            f"ORDER BY {_moment('messages')} DESC", (sid,)).fetchall()
+
+    def get_message(self, mid: int):
+        return self._get("messages", mid)
+
+    def add_message(self, sid: int, **fields) -> int:
+        data = {k: fields[k] for k in self.MESSAGE_FIELDS if k in fields}
+        data.update(student_id=sid, created_at=now_str())
+        return self._insert("messages", data)
+
+    def update_message(self, mid: int, **fields) -> None:
+        self._update("messages", mid, {k: fields[k] for k in self.MESSAGE_FIELDS if k in fields})
+
+    def delete_message(self, mid: int) -> None:
+        self._delete("messages", mid)
+
+    # -- practice: problem sets & problems --------------------------------
+    def list_problem_sets(self):
+        return self.conn.execute(
+            "SELECT ps.*, COUNT(p.id) AS problem_count FROM problem_sets ps "
+            "LEFT JOIN problems p ON p.set_id = ps.id GROUP BY ps.id ORDER BY ps.name COLLATE NOCASE"
+        ).fetchall()
+
+    def get_problem_set(self, set_id: int):
+        return self._get("problem_sets", set_id)
+
+    def add_problem_set(self, name: str, subject: str = "", source_file: str = "",
+                        notes: str = "") -> int:
+        return self._insert("problem_sets", dict(name=name, subject=subject,
+                                                 source_file=source_file, notes=notes,
+                                                 created_at=now_str()))
+
+    def update_problem_set(self, set_id: int, **fields) -> None:
+        allowed = ("name", "subject", "source_file", "notes")
+        self._update("problem_sets", set_id, {k: fields[k] for k in allowed if k in fields})
+
+    def delete_problem_set(self, set_id: int) -> None:
+        self._delete("problem_sets", set_id)
+
+    def copy_problem_file(self, src: Path) -> str:
+        """Copy an uploaded file into the data folder; return its relative path."""
+        src = Path(src)
+        dest_dir = self.data_dir / PROBLEM_FILES_DIR
+        dest = dest_dir / src.name
+        i = 1
+        while dest.exists():
+            dest = dest_dir / f"{src.stem} ({i}){src.suffix}"
+            i += 1
+        shutil.copy2(src, dest)
+        return dest.relative_to(self.data_dir).as_posix()
+
+    def problem_file_path(self, relative: str) -> Path:
+        """Full path of an uploaded file. Paths saved by older Windows versions
+        used backslashes, so normalise them -- the data folder must work on any OS."""
+        return self.data_dir / (relative or "").replace("\\", "/")
+
+    def list_problems(self, set_id: int):
+        return self.conn.execute(
+            "SELECT * FROM problems WHERE set_id = ? ORDER BY id", (set_id,)
+        ).fetchall()
+
+    PROBLEM_FIELDS = ("section", "topic", "number", "difficulty", "prompt", "answer")
+
+    def add_problem(self, set_id: int, **fields) -> int:
+        data = {k: fields[k] for k in self.PROBLEM_FIELDS if k in fields}
+        data["set_id"] = set_id
+        return self._insert("problems", data)
+
+    def add_problems_bulk(self, set_id: int, rows: list[dict]) -> int:
+        cols = self.PROBLEM_FIELDS
+        self.conn.executemany(
+            f"INSERT INTO problems (set_id, {', '.join(cols)}) "
+            f"VALUES (?, {', '.join('?' for _ in cols)})",
+            [(set_id, *(str(r.get(c, "") or "") for c in cols)) for r in rows],
+        )
+        self.conn.commit()
+        return len(rows)
+
+    def update_problem(self, pid: int, **fields) -> None:
+        self._update("problems", pid,
+                     {k: fields[k] for k in self.PROBLEM_FIELDS if k in fields})
+
+    def delete_problem(self, pid: int) -> None:
+        self._delete("problems", pid)
+
+    # -- practice: attempts ----------------------------------------------
+    ATTEMPT_FIELDS = ("problem_id", "attempted_at", "context", "num_questions", "num_missed",
+                      "correct", "score", "time_spent_min", "student_answer", "notes")
+
+    def list_attempts(self, sid: int):
+        return self.conn.execute(
+            f"SELECT {_shown('attempts', 'a.')}, a.*, p.number AS problem_number, p.topic AS topic, "
+            "ps.name AS set_name, ps.id AS set_id "
+            "FROM attempts a JOIN problems p ON p.id = a.problem_id "
+            "JOIN problem_sets ps ON ps.id = p.set_id "
+            f"WHERE a.student_id = ? ORDER BY {_moment('attempts', 'a.')} DESC, a.id DESC", (sid,)
+        ).fetchall()
+
+    def get_attempt(self, aid: int):
+        return self._get("attempts", aid)
+
+    def add_attempt(self, sid: int, **fields) -> int:
+        data = {k: fields[k] for k in self.ATTEMPT_FIELDS if k in fields}
+        data["student_id"] = sid
+        return self._insert("attempts", data)
+
+    def update_attempt(self, aid: int, **fields) -> None:
+        self._update("attempts", aid, {k: fields[k] for k in self.ATTEMPT_FIELDS if k in fields})
+
+    def delete_attempt(self, aid: int) -> None:
+        self._delete("attempts", aid)
+
+    def list_attempts_for_problem(self, sid: int, pid: int):
+        return self.conn.execute(
+            f"SELECT {_shown('attempts')}, * FROM attempts WHERE student_id = ? AND problem_id = ? "
+            f"ORDER BY {_moment('attempts')} DESC, id DESC", (sid, pid)).fetchall()
+
+    def latest_attempts_in_set(self, sid: int, set_id: int) -> dict:
+        """{problem_id: most recent attempt row} for one student in one set."""
+        rows = self.conn.execute(
+            f"SELECT {_shown('attempts', 'a.')}, a.* FROM attempts a JOIN problems p ON p.id = a.problem_id "
+            "WHERE a.student_id = ? AND p.set_id = ? "
+            f"ORDER BY {_moment('attempts', 'a.')} ASC, a.id ASC", (sid, set_id)).fetchall()
+        return {r["problem_id"]: r for r in rows}  # later rows overwrite earlier ones
+
+    def attempt_counts_in_set(self, sid: int, set_id: int) -> dict:
+        rows = self.conn.execute(
+            "SELECT a.problem_id, COUNT(*) FROM attempts a JOIN problems p ON p.id = a.problem_id "
+            "WHERE a.student_id = ? AND p.set_id = ? GROUP BY a.problem_id",
+            (sid, set_id)).fetchall()
+        return {r[0]: r[1] for r in rows}
+
+    def usual_question_count(self, pid: int):
+        """Question count used the last time anyone logged this assignment (for defaults)."""
+        row = self.conn.execute(
+            "SELECT num_questions FROM attempts WHERE problem_id = ? AND num_questions > 0 "
+            f"ORDER BY {_moment('attempts')} DESC, id DESC LIMIT 1", (pid,)).fetchone()
+        return row[0] if row else None
+
+    # -- planning -----------------------------------------------------------
+    PLAN_KINDS = ("Session", "Homework")
+
+    def list_plan(self, sid: int):
+        """Open plan items, Session first then Homework, in their planned order."""
+        return self.conn.execute(
+            f"SELECT {_shown('plan_items', 'pi.')}, pi.*, p.section, p.topic, p.number, p.set_id FROM plan_items pi "
+            "JOIN problems p ON p.id = pi.problem_id "
+            "WHERE pi.student_id = ? AND pi.done_attempt_id IS NULL "
+            "ORDER BY CASE pi.kind WHEN 'Session' THEN 0 ELSE 1 END, pi.position, pi.id",
+            (sid,)).fetchall()
+
+    def get_plan_item(self, item_id: int):
+        return self._get("plan_items", item_id)
+
+    def open_plan_by_problem(self, sid: int) -> dict:
+        """{problem_id: 'Session #2'} for open items (position shown 1-based in order)."""
+        out: dict = {}
+        counters = {k: 0 for k in self.PLAN_KINDS}
+        for item in self.list_plan(sid):
+            counters[item["kind"]] = counters.get(item["kind"], 0) + 1
+            label = ("Session" if item["kind"] == "Session" else "HW") + f" #{counters[item['kind']]}"
+            out[item["problem_id"]] = (out[item["problem_id"]] + ", " + label
+                                       if item["problem_id"] in out else label)
+        return out
+
+    def add_plan_item(self, sid: int, pid: int, kind: str) -> int:
+        existing = self.conn.execute(
+            "SELECT id FROM plan_items WHERE student_id = ? AND problem_id = ? AND kind = ? "
+            "AND done_attempt_id IS NULL", (sid, pid, kind)).fetchone()
+        if existing:
+            return existing[0]
+        pos = self.conn.execute(
+            "SELECT COALESCE(MAX(position), 0) + 1 FROM plan_items "
+            "WHERE student_id = ? AND kind = ? AND done_attempt_id IS NULL",
+            (sid, kind)).fetchone()[0]
+        return self._insert("plan_items", dict(student_id=sid, problem_id=pid, kind=kind,
+                                               position=pos, created_at=now_str()))
+
+    def remove_plan_item(self, item_id: int) -> None:
+        self._delete("plan_items", item_id)
+
+    def remove_plan_for_problem(self, sid: int, pid: int) -> None:
+        self.conn.execute("DELETE FROM plan_items WHERE student_id = ? AND problem_id = ? "
+                          "AND done_attempt_id IS NULL", (sid, pid))
+        self.conn.commit()
+
+    def move_plan_item(self, item_id: int, delta: int) -> None:
+        """Move an open item up (-1) or down (+1) within its list."""
+        item = self.get_plan_item(item_id)
+        if not item:
+            return
+        siblings = [r["id"] for r in self.list_plan(item["student_id"])
+                    if r["kind"] == item["kind"]]
+        i = siblings.index(item_id)
+        j = i + delta
+        if not 0 <= j < len(siblings):
+            return
+        siblings[i], siblings[j] = siblings[j], siblings[i]
+        self.conn.executemany("UPDATE plan_items SET position = ? WHERE id = ?",
+                              [(n, iid) for n, iid in enumerate(siblings, start=1)])
+        self.conn.commit()
+
+    def complete_plan_items(self, sid: int, pid: int, attempt_id: int) -> int:
+        """Mark open plan items for this assignment as done by the given attempt."""
+        cur = self.conn.execute(
+            "UPDATE plan_items SET done_attempt_id = ? WHERE student_id = ? AND problem_id = ? "
+            "AND done_attempt_id IS NULL", (attempt_id, sid, pid))
+        self.conn.commit()
+        return cur.rowcount
+
+    # -- subjects and tags ------------------------------------------------------
+    # Two editable lists of names a student can have any number of. They work the same
+    # way; LISTS says where each is stored.
+    def list_names(self, kind: str):
+        """Rows of the subject or tag list, with how many students have each."""
+        table, link, col = LISTS[kind]
+        return self.conn.execute(
+            f"SELECT t.*, (SELECT COUNT(*) FROM {link} l WHERE l.{col} = t.id) "
+            f"AS student_count FROM {table} t ORDER BY t.position, t.name COLLATE NOCASE"
+        ).fetchall()
+
+    def add_name(self, kind: str, name: str) -> int:
+        table = LISTS[kind][0]
+        name = name.strip()
+        if not name:
+            raise ValueError(f"Enter a {kind} name.")
+        if self.conn.execute(f"SELECT 1 FROM {table} WHERE name = ?", (name,)).fetchone():
+            raise ValueError(f"'{name}' is already on the list.")
+        pos = self.conn.execute(f"SELECT COALESCE(MAX(position), 0) + 1 FROM {table}").fetchone()[0]
+        return self._insert(table, {"name": name, "position": pos})
+
+    def rename_name(self, kind: str, row_id: int, name: str) -> None:
+        table = LISTS[kind][0]
+        name = name.strip()
+        if not name:
+            raise ValueError(f"Enter a {kind} name.")
+        clash = self.conn.execute(f"SELECT id FROM {table} WHERE name = ? AND id != ?",
+                                  (name, row_id)).fetchone()
+        if clash:
+            raise ValueError(f"'{name}' is already on the list.")
+        self._update(table, row_id, {"name": name})
+
+    def move_name(self, kind: str, row_id: int, delta: int) -> None:
+        ids = [r["id"] for r in self.list_names(kind)]
+        i = ids.index(row_id)
+        j = i + delta
+        if not 0 <= j < len(ids):
+            return
+        ids[i], ids[j] = ids[j], ids[i]
+        self.conn.executemany(f"UPDATE {LISTS[kind][0]} SET position = ? WHERE id = ?",
+                              [(n, rid) for n, rid in enumerate(ids, start=1)])
+        self.conn.commit()
+
+    def get_student_names(self, kind: str, sid: int) -> list[str]:
+        table, link, col = LISTS[kind]
+        return [r[0] for r in self.conn.execute(
+            f"SELECT t.name FROM {link} l JOIN {table} t ON t.id = l.{col} "
+            "WHERE l.student_id = ? ORDER BY t.position, t.name COLLATE NOCASE", (sid,))]
+
+    def set_student_names(self, kind: str, sid: int, names: list[str]) -> None:
+        table, link, col = LISTS[kind]
+        ids = [r[0] for r in self.conn.execute(
+            f"SELECT id FROM {table} WHERE name IN ({','.join('?' for _ in names)})",
+            names)] if names else []
+        self.conn.execute(f"DELETE FROM {link} WHERE student_id = ?", (sid,))
+        self.conn.executemany(f"INSERT INTO {link} (student_id, {col}) VALUES (?, ?)",
+                              [(sid, i) for i in ids])
+        self.conn.commit()
+
+    # The subject spellings used across the app.
+    def list_subjects(self):
+        return self.list_names("subject")
+
+    def subject_names(self) -> list[str]:
+        return self.names("subject")
+
+    def add_subject(self, name: str) -> int:
+        return self.add_name("subject", name)
+
+    def rename_subject(self, subject_id: int, name: str) -> None:
+        self.rename_name("subject", subject_id, name)
+
+    def delete_subject(self, subject_id: int) -> None:
+        self.delete_name("subject", subject_id)
+
+    def move_subject(self, subject_id: int, delta: int) -> None:
+        self.move_name("subject", subject_id, delta)
+
+    def get_student_subjects(self, sid: int) -> list[str]:
+        return self.get_student_names("subject", sid)
+
+    def set_student_subjects(self, sid: int, names: list[str]) -> None:
+        self.set_student_names("subject", sid, names)
+
+    def names(self, kind: str) -> list[str]:
+        return [r["name"] for r in self.list_names(kind)]
+
+    def delete_name(self, kind: str, row_id: int) -> None:
+        self._delete(LISTS[kind][0], row_id)
+
+    def get_student_tags(self, sid: int) -> list[str]:
+        return self.get_student_names("tag", sid)
+
+    def set_student_tags(self, sid: int, names: list[str]) -> None:
+        self.set_student_names("tag", sid, names)

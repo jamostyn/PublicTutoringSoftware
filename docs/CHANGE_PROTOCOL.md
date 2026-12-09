@@ -1,0 +1,119 @@
+# Change protocol
+
+For each kind of change, every place it must touch. Miss one and the app
+either crashes on existing data or silently drops what the user typed.
+
+Always: run the tests before and after
+(`python3 -m unittest discover -s tests -t .`), and add a `docs/WORKLOG.md`
+entry.
+
+## Add or change a database column
+
+1. `SCHEMA` in `db.py` (for new data folders).
+2. `Database._migrate()` in `db.py` (for existing data folders). Never drop
+   or rewrite user data here.
+3. Bump `SCHEMA_VERSION` in `db.py`.
+4. If a window should save it: the matching `*_FIELDS` tuple in `db.py`.
+5. `docs/DATA_FORMATS.md`.
+6. Tests: **do not edit** `V5_TABLES` to `V8_TABLES` in
+   `tests/test_upgrades.py`; they stand for data folders that already exist.
+   Add a frozen copy of the new version, and point
+   `test_schema_version_is_bumped_when_the_tables_change` at it.
+
+Guard: `tests/test_upgrades.py` fails if steps 2 or 3 are skipped.
+
+## Add a box to a form
+
+| Form | Form list | Database list |
+|---|---|---|
+| Student | `app.STUDENT_FIELDS` | `Database.STUDENT_FIELDS` |
+| Contact | `contacts.CONTACT_FIELDS` | `Database.CONTACT_FIELDS` |
+| Meeting | `app.MEETING_FIELDS` | `Database.MEETING_FIELDS` |
+| Parent message | `app._message_fields()` | `Database.MESSAGE_FIELDS` |
+| Problem | `practice.PROBLEM_FIELDS` | `Database.PROBLEM_FIELDS` (and `importers.FIELDS`) |
+| Problem set | `practice.set_fields()` | `allowed` in `Database.update_problem_set` and the arguments of `add_problem_set` |
+| Log completion | hand-built in `practice.CompletionDialog` | `Database.ATTEMPT_FIELDS` |
+
+Both lists must change, plus the column steps above. The database layer
+drops unknown keys without an error, so a missed step loses data quietly.
+
+Guard: `tests/test_agreements.py::FieldLists` and
+`tests/test_app_hidden.py` (message and student forms).
+
+To use the calendar for another date box, give it `"kind": "custom", "make":
+DateTimeField` and check it on save with `times.normalize_datetime`.
+
+## Add a time column the user sees
+
+Give its table a `utc_offset` column (steps above), add it to `db.TIMES`, and use
+`_shown` and `_moment` in its queries. Add it to
+`tests/test_times.py::test_every_kind_of_time_is_shown_in_the_current_zone`.
+
+## Add a student time zone, or refresh the rules
+
+Add it to `times.ZONES`, then run `python3 tools/update_timezones.py` on a Mac and commit
+`assets/timezones/`. Never change a stored name. Guard: `tests/test_agreements.py::TimeZones`.
+
+## Change the words "Session" or "Homework"
+
+These exact words are stored in the database (`attempts.context`,
+`plan_items.kind`), so **changing them needs a data upgrade**, not just an
+edit. They appear in: `SCHEMA` defaults and `Database.PLAN_KINDS`,
+`list_plan` and `open_plan_by_problem` in `db.py`; `practice.CONTEXTS`,
+`MISSED_LABEL`, the radio buttons and `result_text` in `practice.py`; and
+many places in `app.py` (search it for `"Session"` and `"Homework"`). What the user sees ("In session", "HW #1")
+can change freely.
+
+## Change the "needs work" percentage
+
+`app._load_practice` (two places), the filter label in
+`app._build_practice_tab`, `README.md`,
+`docs/PARAMETERS.md`, and the boundary test in `tests/test_app_hidden.py`.
+
+## Add a problem-file format
+
+1. Write a parser in `importers.py` that returns dicts using only
+   `importers.FIELDS`.
+2. Register it in `importers.PARSERS`.
+3. Add the extension to the file picker in `practice.ProblemLibrary._upload`.
+4. `README.md` ("Practice-problem files") and `docs/DATA_FORMATS.md`.
+5. Never read student results out of a file. Add a test like
+   `test_score_columns_are_never_imported`.
+
+## Anything that differs between Windows and Mac
+
+Put it in `compat.py` and import it. Guarded by
+`tests/test_agreements.py::ProjectRules`.
+
+## Reorder or add a tab
+
+`app.py` switches tabs by position: `tabs.select(1)` Meetings,
+`tabs.select(2)` Parent Messages, `tabs.select(3)` Practice (two places).
+Guard: `test_tab_order`.
+
+## Rename the app, an icon, or a build output
+
+| Name | Places |
+|---|---|
+| `StudentOrganizer` (Windows exe) | `build_exe.ps1`, `install_shortcuts.ps1` |
+| `Student Organizer` (Mac app) | `build_mac.sh`, `README.md` |
+| `StudentOrganizer` (settings folder) | `config.APP_NAME`, `README.md`, `docs/DATA_FORMATS.md`. Renaming it makes the app forget the data folder. |
+| `assets/` and icon file names | `compat.set_window_icon`, `compat.resource_path("assets")`, both build scripts, `tools/make_icon.py` |
+| Start file `run.py` | `updates.start_again`, both build scripts, `Student Organizer.command` |
+
+Guard: `tests/test_agreements.py::LaunchersAndBuilds`.
+
+## Rename the GitHub repo or its main branch
+
+`updates.BRANCH`, `.github/workflows/tests.yml`, and the clone commands in `README.md`. Existing copies
+keep the old address until `git remote set-url` is run in them.
+
+## Change the version number
+
+`student_organizer/__init__.py` only. There is no release process yet.
+
+## Open a new window
+
+Place it with `widgets.center_on(win, parent)`. Give any widget with an
+explicit light background `TEXT_FG` as well. Never call `lift()`,
+`-topmost` or a focus grab that would pull a hidden test window on screen.

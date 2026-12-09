@@ -1,0 +1,156 @@
+# Data formats
+
+Contents: [Data folder](#data-folder) · [Settings file](#settings-file) ·
+[Database tables](#database-tables) · [Stored text formats](#stored-text-formats) ·
+[Upgrades](#upgrades) · [Uploaded problem files](#uploaded-problem-files) ·
+[Window row ids](#window-row-ids)
+
+Source of truth for all of this is the code.
+
+## Data folder
+
+Chosen by the user; never inside the program folder. Names come from
+constants at the top of `student_organizer/db.py`.
+
+| Path | What | Constant |
+|---|---|---|
+| `organizer.db` | The SQLite database: everything about students | `DB_FILENAME` |
+| `problem_files/` | A copy of every uploaded problem file | `PROBLEM_FILES_DIR` |
+| `in-use.json` | While the app has the folder open: `computer` (network name), `since` (UTC, ISO 8601), `token`. Removed on closing, unless another computer has replaced it. A note from another computer makes the app ask before opening. | `in_use.NOTE` |
+| `backups/organizer-YYYYMMDD-HHMMSS.db` | Copy of the database made each time an existing database is opened, before any upgrade. Newest 15 kept. | `BACKUPS_DIR`, `MAX_BACKUPS` |
+
+`.gitignore` blocks `*.db`, `problem_files/` and `backups/` so student data
+cannot be committed by accident (guarded by a test).
+
+## Settings file
+
+`settings.json`, in the per-user settings folder (`compat.config_dir`):
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\StudentOrganizer` |
+| macOS | `~/Library/Application Support/StudentOrganizer` |
+| Linux | `$XDG_CONFIG_HOME/StudentOrganizer` or `~/.config/StudentOrganizer` |
+
+| Key | Meaning | Written by |
+|---|---|---|
+| `data_dir` | Full path of the data folder | `config.set_data_dir` |
+| `meeting_time` | Start time of a new meeting, `HH:MM` 24-hour; missing or damaged means `config.MEETING_TIME` (17:00) | `config.set_meeting_time` (Settings window) |
+| `practice_set` | Name of the curriculum last chosen on the Practice tab | `app._curriculum_changed` |
+
+A missing or unreadable file is treated as a first run.
+
+## Database tables
+
+Defined in `SCHEMA` in `db.py`. `PRAGMA user_version` is set to
+`SCHEMA_VERSION` (currently 7) on every open. If the file's number is higher
+than the app's, the app refuses to open it (`db.NewerData`) before touching anything.
+Copies of the app from before 2026-12-07 don't check.
+
+Deleting a parent row deletes its children (`ON DELETE CASCADE`), which
+relies on `PRAGMA foreign_keys = ON` being set at connect time.
+
+| Table | One row is | Notable columns |
+|---|---|---|
+| `students` | a student | `preferred_name` (optional); `grad_date` (see formats below); `time_zone` (optional, a standard name such as `America/New_York`); `active` 1/0. Legacy, kept so nothing is lost but never written: `grade`, `school`, `parent_name`, `parent_email`, `parent_phone`, `notes` (old notes still show on the Overview tab) |
+| `contacts` | someone to contact about a student | `relationship`: free text, the form offers `contacts.RELATIONSHIPS`; `contacts.SELF` ("Student themself") means the student, whose `name` may be blank; `email`, `phone` |
+| `meetings` | a logged meeting | `meeting_at`, `duration_min` (may be empty), `ai_summary`, `notes` |
+| `messages` | a logged parent message | `sent_at`, `channel` (free text; the form offers `app.CHANNELS`), `recipient`, `subject`, `body` |
+| `problem_sets` | a curriculum, usually one uploaded file | `source_file`: path relative to the data folder, forward slashes |
+| `problems` | one assignment or problem in a set | `section`, `topic`, `number` (the assignment name, e.g. "Hard 2"), `difficulty`, `prompt`, `answer` |
+| `attempts` | one completion of an assignment by a student | `context` ('Homework' or 'Session'), `num_questions`, `num_missed`; legacy `correct` 1/0; `score`, `time_spent_min`, `student_answer` are unused |
+| `subjects` | a subject on the editable list | `name` unique ignoring capitals; `position` = list order |
+| `student_subjects` | "this student takes this subject" | — |
+| `tags` | a tag on the editable list (since version 8) | `name` unique ignoring capitals; `position` = list order |
+| `student_tags` | "this student has this tag" | — |
+| `plan_items` | an assignment queued in Up next | `kind` ('Session' or 'Homework'), `position`, `done_attempt_id` (empty = still open) |
+
+Score rules (two copies that must agree: SQL in `db.py` `QUESTIONS_EXPR` /
+`RIGHT_EXPR`, and Python in `practice.score_of`):
+- with a question count: right = `num_questions - num_missed`;
+- legacy rows with only `correct`: count as one question;
+- neither: no score.
+
+Plan item behaviour worth knowing: `done_attempt_id` is cleared when its
+attempt is deleted, so **deleting a logged completion puts the item back in
+Up next**. Whether that is intended is undecided (see `ROADMAP.md`).
+
+## Stored text formats
+
+| What | Format | Where enforced |
+|---|---|---|
+| Date and time (`meeting_at`, `sent_at`, `attempted_at`, `created_at`) | `YYYY-MM-DD HH:MM`, as entered | `times.DATETIME_FMT`, `times.normalize_datetime` (calendar date, AM/PM and typed time) |
+| `utc_offset` (meetings, messages, attempts, plan_items) | minutes from UTC where the time was entered, e.g. -300 | `Database._with_offset`; which column it belongs to: `db.TIMES` |
+| Graduation date | `YYYY`, `YYYY-MM` or `YYYY-MM-DD` | `school.parse_grad_date` |
+| Problem file path | relative to data folder, forward slashes; old backslash paths still accepted on read | `db.copy_problem_file`, `db.problem_file_path` |
+
+The table's time plus its `utc_offset` is one exact moment. Queries show it with
+`db._shown` (the computer's zone now) and sort with `db._moment` (UTC). Sorting is
+on plain text, which only works because the format runs from largest unit to
+smallest. Do not change it. `created_at` outside `plan_items` has no offset and is
+not shown.
+
+## Upgrades
+
+`Database.__init__` runs, in order: refuse newer data → backup → create any missing tables
+(`SCHEMA`) → `_migrate()` adds missing columns →
+`_fill_offsets()` → seed default subjects only
+if the `subjects` table did not exist before → seed `DEFAULT_TAGS` only if the `tags` table did
+not exist before (so upgraded folders get "Before Software" once) → if the `contacts` table did not
+exist before, the version 6 conversion → stamp `user_version`.
+
+`_fill_offsets()` gives every time without a `utc_offset` (saved before version 7, or
+since by an older copy of the app) the offset this computer's zone had on that date.
+The stored time itself is not changed.
+
+The version 6 conversion runs once per data folder:
+- a student's old parent name / email / phone become one contact with the
+  relationship "Parent" (the old columns are left as they were);
+- `DEFAULT_SUBJECTS` go to the top of the subject list, and the old starting
+  subjects (`RETIRED_SUBJECTS`) are removed **unless a student takes them**.
+  Subjects the user added are kept.
+
+It checks for the table rather than `user_version` because a copy of the
+app from before 2026-12-07 stamps the version back down, which would make the conversion run twice.
+
+Columns `_migrate()` knows how to add: `students.preferred_name`,
+`students.grad_date` (and converts the
+old `grade` number into a class year; unconvertible values are appended to
+the student's notes), `problems.section`, `attempts.context`,
+`attempts.num_questions`, `attempts.num_missed`, `students.time_zone`, and
+`utc_offset` on the four tables in `db.TIMES`.
+
+`tests/test_upgrades.py` holds frozen copies of the version 5, 6 and 7 tables and
+of the earliest known tables, and checks they all upgrade to exactly the current
+shape with no rows lost.
+
+## Uploaded problem files
+
+`importers.parse_problem_file(path)` picks a parser by file extension from
+`importers.PARSERS` and returns `(rows, message)`. Each row is a dict using
+only the keys in `importers.FIELDS` (the same six as
+`Database.PROBLEM_FIELDS`). Unknown extensions and parser errors return no
+rows and a message; the file is still kept.
+
+| Format | Rule |
+|---|---|
+| Outline CSV | Used when the first column has 3 or more cells starting with Easy / Medium / Hard. Only the first column is read. An ALL-CAPS cell of up to 3 words starts a section; an assignment cell becomes a problem; anything else starts a topic. **Score columns are never read** (privacy rule, guarded by a test). |
+| Table CSV | First row is a header. Recognised header names are in `importers._ALIASES`. Rows without a number are numbered 1, 2, 3… |
+| TXT | One problem per non-blank line. |
+
+Known problem: in a table CSV, a `Section` header is mapped to **topic**, and
+if the sheet also has a `Topic` column the real topic is dropped
+(`importers.py:64`, `:80`). See `ROADMAP.md`.
+
+## Window row ids
+
+Tree rows carry ids that the code parses back. Changing a prefix means
+changing every place that reads it (all in `app.py`).
+
+| Prefix | Means | Tree |
+|---|---|---|
+| `p<id>` | a problem | Practice checklist |
+| `g<n>` | a section or topic group | Practice checklist |
+| `q<id>` | a plan item | Up next |
+| `hSession`, `hHomework` | the two headings | Up next |
+| plain number | the database id of the row | every `widgets.Table` |

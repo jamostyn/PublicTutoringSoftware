@@ -1,0 +1,123 @@
+# Architecture
+
+How the code is split, what each part owns, and what it may depend on.
+Kept in step with the code; see `WORKLOG.md` for what changed when.
+For features and how to run the app, see `README.md`. For file and table
+layouts, see `DATA_FORMATS.md`.
+
+## The parts
+
+Everything lives in `student_organizer/`. Arrows mean "imports".
+
+```
+app.py ──► practice.py ──► importers.py, db.py, times.py, datepicker.py, widgets.py, compat.py
+  ├──► name_lists.py ──► db.py, widgets.py, compat.py
+  ├──► contacts.py ──► db.py, widgets.py
+  ├──► datepicker.py ──► times.py, widgets.py, compat.py
+  ├──► widgets.py ──► compat.py
+  ├──► school.py
+  ├──► config.py ──► compat.py
+  ├──► compat.py
+  ├──► times.py ──► compat.py
+  ├──► update_button.py ──► updates.py ──► compat.py
+  ├──► settings_dialog.py ──► widgets.py, compat.py
+  ├──► in_use.py ──► times.py
+  └──► db.py ──► times.py, school.py   (school only inside the one-time grade upgrade)
+```
+
+| File | Owns (one job) | May depend on | Opens windows? |
+|---|---|---|---|
+| `compat.py` | Every Windows / Mac / Linux difference: fonts, shortcut key, right-click events, settings folder, opening files, colours, icon, noticing a time zone change; also where bundled files are (`resource_path`) | standard library only | no |
+| `config.py` | Reading and writing `settings.json` | `compat` | no |
+| `school.py` | Graduation date → year in school, and how both are worded | standard library only | no |
+| `times.py` | Stored times, typed times, the computer's zone and students' zones | `compat` | no |
+| `updates.py` | Fetching and applying updates in a development copy (runs `git`), and starting the app again | `compat` | no |
+| `in_use.py` | The note in the data folder saying which computer has it open | `times` | no |
+| `settings_dialog.py` | The Settings window (data folder) | `compat`, `widgets` | yes |
+| `update_button.py` | The Check for updates button and what it says | `updates` | yes |
+| `importers.py` | Turning an uploaded file into a list of problems | standard library only | no |
+| `db.py` | All storage: tables, upgrades, backups, every query. Converts times to the computer's current zone as they are read | `times`, `school` (upgrade only) | no |
+| `widgets.py` | Reusable window pieces: `ScrolledText`, `Table`, `FormDialog`, `center_on`, `confirm`, `first_line` | `compat` | yes |
+| `name_lists.py` | The "Subject list" and "Tag list" windows (one class, `kind` = subject or tag) | `compat`, `db`, `widgets` | yes |
+| `datepicker.py` | Pop-up calendar, and the date-and-time box that uses it (`DateTimeField`) | `compat`, `times`, `widgets` | yes |
+| `contacts.py` | A student's associated contacts: the form, its checks, the relationship list and the wording | `db`, `widgets` | yes |
+| `practice.py` | Problem Library window, Log completion window, and the score / result wording (`score_of`, `result_text`, `assignment_label`) | `compat`, `datepicker`, `db`, `importers`, `times`, `widgets` | yes |
+| `app.py` | The main window; connects everything | all of the above | yes |
+
+Start-up files, all of which just call `student_organizer.app.main()`:
+`run.py`, `Student Organizer.pyw` (Windows), `Student Organizer.command`
+(Mac, runs `run.py`), `student_organizer/__main__.py`. The Mac launcher starts
+the app separately from Terminal and then closes its own Terminal window; what
+the app prints goes to `~/Library/Logs/StudentOrganizer/launcher.log`.
+Starting `run.py` by hand keeps its output in the terminal, for development.
+
+Build files: `build_mac.sh`, `build_exe.ps1`, `install_shortcuts.ps1`,
+`tools/make_icon.py` (draws the icons in `assets/`; build-time only).
+
+## Dependency rules
+
+1. **The eight files marked "no" under "Opens windows?" must not import
+   Tkinter at the top of the file** (`compat.py` imports it only inside
+   functions). This is what lets the storage, import and date logic be
+   tested without a window.
+2. **OS checks only in `compat.py`.** No `sys.platform`, `os.name` or
+   `os.startfile` anywhere else. Guarded by
+   `tests/test_agreements.py::ProjectRules`.
+3. **Standard library only** in the app. Guarded by the same test class.
+4. **`db.py` is the only file that should write SQL.** Known exceptions today:
+   `app._get_problem`,
+   `practice._preview_problem` and `practice._edit_problem` (fetch one problem). They read only.
+5. **Windows never talk to each other directly.** A dialog returns a
+   `result`; `app.py` saves it and refreshes.
+
+## How a save travels (example: logging a meeting)
+
+1. `app._add_meeting` opens a `FormDialog` built from `app.MEETING_FIELDS`.
+2. On Save, `app._validate_meeting` checks and converts the values (time →
+   stored format, minutes → whole number). If one is wrong, the form stays open
+   with everything as typed.
+3. `db.add_meeting` keeps only the keys named in `Database.MEETING_FIELDS`
+   and inserts the row. **Keys not in that list are dropped without any
+   error**, which is why the form lists and the db lists must match.
+4. `app._after_change` redraws the overview and student list.
+
+The student form has three boxes stored in their own tables: subjects, tags and
+contacts. `app._save_student_lists` saves them. Subjects and tags work the same way;
+`db.LISTS` says where each is stored, and the `*_name(kind, …)` methods in `db.py` serve both. Contacts added on the form are
+only held in the form until the student is saved.
+
+## How times follow the computer
+
+A time is stored as entered, next to the UTC offset it was entered in. Nothing is rewritten when
+the user travels: `db.py` converts on the way out, so every other file only sees times in the
+computer's current zone. `app._tick` runs every minute; if the zone changed, `_follow_timezone`
+reloads what is on screen. It waits while a form is open, because the time typed there belongs to
+the zone the form opened in.
+
+## How an update travels
+
+A development copy is a program folder with a `.git` folder; only there does `app.py` show the
+button. `updates.check` fetches `main` without changing any program file. After a yes,
+`updates.apply` moves the folder forward (`git merge --ff-only`), tries importing the new version in
+a second Python, and goes back if that fails. Then `app._restart` closes the data, starts `run.py`
+again and closes. Git runs in the background so the window doesn't freeze, and the restart waits
+while a form is open.
+
+## What "working" means
+
+- The test suite passes: `python3 -m unittest discover -s tests -t .`, locally and on
+  GitHub (Windows and macOS; `.github/workflows/tests.yml`).
+- The main window builds and fills in for a student (tested hidden).
+- Not covered by tests, must be looked at by a person: anything that needs a
+  visible window (how dialogs look, sizes, dark mode, shortcuts, right-click), the
+  launchers, and the Mac and Windows builds. See `ROADMAP.md`.
+
+## Known untidy spots (seen, not changed)
+
+- `app.py` is about 1,100 lines. It has natural seams (one section per tab), but
+  the sections share a lot of window state. Not split.
+- `app._style` names the font "Segoe UI" directly, although the house rule
+  says font families belong in `compat.py`. It is inside an `IS_WIN` check.
+- `practice._parse_num` and `practice._fmt_num` are never called.
+- `Database.ATTEMPT_FIELDS` includes `score`, `time_spent_min` and
+  `student_answer`, which no window reads or writes.

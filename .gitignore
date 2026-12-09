@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+# Never commit student data or tutoring materials, even if a data folder (or an
+# uploaded sheet) ends up in here by mistake. This repository is public.
+*.db
+*.db-journal
+*.db-wal
+*.sqlite
+problem_files/
+backups/
+in-use.json
+settings.json
+*.csv
+*.xls
+*.xlsx
+*.pdf
+*.doc
+*.docx
+.venv/
+.DS_Store

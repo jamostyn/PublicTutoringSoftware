@@ -1,0 +1,1241 @@
+"""Main window."""
+
+from __future__ import annotations
+
+import tkinter as tk
+from datetime import datetime
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from . import __version__, config, in_use, times, updates
+from .compat import (ACCENT, FILE_MANAGER, IS_MAC, IS_WIN, MOD_KEY, MOD_LABEL, MUTED,
+                     RIGHT_CLICK_EVENTS, TEXT_FG, enable_dpi_awareness, open_path,
+                     refresh_timezone, resource_path, set_window_icon, ui_font)
+from .contacts import as_dicts, contacts_field, describe_contact, recipients
+from .datepicker import DateTimeField
+from .db import Database, NewerData
+from .practice import CompletionDialog, ProblemLibrary, assignment_label, result_text, score_of
+from .settings_dialog import SettingsDialog
+from .school import describe, format_grad, parse_grad_date, year_label
+from .name_lists import NameListDialog
+from .times import DATETIME_FMT, normalize_datetime, now_str
+from .update_button import CHECK, UpdateButton
+from .widgets import FormDialog, ScrolledText, Table, confirm, first_line
+
+APP_TITLE = "Student Organizer"
+
+# How often to check whether the computer's time zone changed, and to move on the clock
+# showing the student's time. A minute, because that clock shows minutes.
+CLOCK_MS = 60_000
+ALL_TAGS = "All tags"  # the tag filter's 'no filter' choice
+
+STUDENT_FIELDS = [
+    {"key": "name", "label": "Student name"},
+    {"key": "preferred_name", "label": "Preferred name (optional)"},
+    {"key": "grad_date", "label": "Graduation date", "width": 18, "hint": describe},
+    {"key": "time_zone", "label": "Time zone (optional)", "kind": "combo", "readonly_combo": True,
+     "options": ["", *times.ZONES]},
+    {"key": "active", "label": "Active student", "kind": "check", "default": True},
+]
+
+MEETING_FIELDS = [
+    {"key": "meeting_at", "label": "Date / time", "kind": "custom", "make": DateTimeField},
+    {"key": "duration_min", "label": "Length (minutes)", "width": 8},
+    {"key": "title", "label": "Title / focus"},
+    {"key": "ai_summary", "label": "AI summary", "kind": "text", "height": 14, "paste": True,
+     "weight": 3},
+    {"key": "notes", "label": "My notes", "kind": "text", "height": 4},
+]
+
+CHANNELS = ["Email", "Text", "Phone call", "Voicemail", "In person", "Other"]
+
+
+def _display_name(student) -> str:
+    """'Robert Smith (Bobby)', or just the name when there's no preferred one."""
+    preferred = student["preferred_name"]
+    return f"{student['name']} ({preferred})" if preferred else student["name"]
+
+
+def _validate_student(v: dict) -> dict:
+    if not v["name"]:
+        raise ValueError("Enter the student's name.")
+    v["active"] = 1 if v["active"] else 0
+    # The form shows 'US Eastern'; 'America/New_York' is stored.
+    v["time_zone"] = times.ZONES.get(v["time_zone"], v["time_zone"])
+    v["grad_date"] = parse_grad_date(v.get("grad_date", ""))
+    return v
+
+
+def _validate_meeting(v: dict) -> dict:
+    v["meeting_at"] = normalize_datetime(v["meeting_at"])
+    if v["duration_min"]:
+        try:
+            v["duration_min"] = int(float(v["duration_min"]))
+        except ValueError:
+            raise ValueError("Length should be a number of minutes.") from None
+    else:
+        v["duration_min"] = None
+    return v
+
+
+def _validate_message(v: dict) -> dict:
+    v["sent_at"] = normalize_datetime(v["sent_at"])
+    return v
+
+
+def _pretty_date(value: str | None) -> str:
+    if not value:
+        return "—"
+    try:
+        dt = datetime.strptime(value, DATETIME_FMT)
+    except ValueError:
+        return value
+    days = (datetime.now().date() - dt.date()).days
+    when = dt.strftime("%a %b %d, %Y %I:%M %p").replace(" 0", " ")
+    if days == 0:
+        rel = "today"
+    elif days == 1:
+        rel = "yesterday"
+    elif days > 1:
+        rel = f"{days} days ago"
+    elif days == -1:
+        rel = "tomorrow"
+    else:
+        rel = f"in {-days} days"
+    return f"{when}  ({rel})"
+
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title(APP_TITLE)
+        self.geometry("1200x760")
+        self.minsize(900, 560)
+        set_window_icon(self, resource_path("assets"))
+        self._style()
+        self.db: Database | None = None
+        self.student_id: int | None = None
+        self._zone_shown = times.my_zone()
+        self._kept_out = False  # data found but not opened (too new, or in use elsewhere)
+        self._lock = ""  # token of our in-use note in the data folder
+        self._told_taken_over = False
+        self.update_button: UpdateButton | None = None  # development copies only
+
+        self._build_menu()
+        self._build_layout()
+        self.protocol("WM_DELETE_WINDOW", self._quit)
+        if IS_MAC:  # Cmd+Q / the app menu's Quit should close the database cleanly too
+            try:
+                self.createcommand("tk::mac::Quit", self._quit)
+                self.createcommand("tk::mac::ShowPreferences", self._open_settings)  # Cmd+,
+            except tk.TclError:
+                pass
+        self.after(50, self._startup)
+
+    # -- setup ----------------------------------------------------------
+    def _style(self):
+        style = ttk.Style(self)
+        if IS_WIN and "vista" in style.theme_names():
+            style.theme_use("vista")
+        from tkinter import font as tkfont
+        if IS_WIN:  # macOS/Linux keep their own system UI font and size
+            for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
+                try:
+                    tkfont.nametofont(name).configure(family="Segoe UI", size=10)
+                except tk.TclError:
+                    pass
+        style.configure("Treeview", rowheight=26)
+        style.configure("Treeview.Heading", font=ui_font(10, "bold"))
+        style.configure("Header.TLabel", font=ui_font(16, "bold"))
+        style.configure("Sub.TLabel", foreground=MUTED)
+        style.configure("Stat.TLabel", font=ui_font(18, "bold"), foreground=ACCENT)
+        style.configure("StatCap.TLabel", foreground=MUTED)
+        style.configure("TNotebook.Tab", padding=(14, 6))
+
+    def _build_menu(self):
+        menubar = tk.Menu(self, tearoff=False)
+        filem = tk.Menu(menubar, tearoff=False)
+        filem.add_command(label="Settings…", command=self._open_settings)
+        filem.add_command(label="Change data folder…", command=self._choose_folder)
+        filem.add_command(label=f"Open data folder in {FILE_MANAGER}", command=self._open_folder)
+        filem.add_separator()
+        filem.add_command(label="Exit", command=self._quit)
+        menubar.add_cascade(label="File", menu=filem)
+
+        studentm = tk.Menu(menubar, tearoff=False)
+        studentm.add_command(label="New student…", command=self._add_student,
+                             accelerator=f"{MOD_LABEL}+N")
+        studentm.add_command(label="Edit student…", command=self._edit_student)
+        studentm.add_command(label="Edit subject list…", command=lambda: self._edit_list("subject"))
+        studentm.add_command(label="Edit tag list…", command=lambda: self._edit_list("tag"))
+        studentm.add_separator()
+        studentm.add_command(label="Log meeting…", command=lambda: self._add_meeting(),
+                             accelerator=f"{MOD_LABEL}+M")
+        studentm.add_command(label="Log parent message…", command=lambda: self._add_message(),
+                             accelerator=f"{MOD_LABEL}+P")
+        studentm.add_command(label="Log assignment completion…",
+                             command=lambda: (self.tabs.select(3), self._log_completion()))
+        studentm.add_separator()
+        studentm.add_command(label="Delete student…", command=self._delete_student)
+        menubar.add_cascade(label="Student", menu=studentm)
+
+        practicem = tk.Menu(menubar, tearoff=False)
+        practicem.add_command(label="Problem library…", command=self._open_library)
+        menubar.add_cascade(label="Practice", menu=practicem)
+
+        helpm = tk.Menu(menubar, tearoff=False)
+        if updates.is_dev_copy():
+            helpm.add_command(label=f"{CHECK}…", command=lambda: self.update_button.clicked())
+        helpm.add_command(label="About", command=self._about)
+        menubar.add_cascade(label="Help", menu=helpm)
+        self.config(menu=menubar)
+
+        self.bind_all(f"<{MOD_KEY}-n>", lambda e: self._add_student())
+        self.bind_all(f"<{MOD_KEY}-m>", lambda e: self._add_meeting())
+        self.bind_all(f"<{MOD_KEY}-p>", lambda e: self._add_message())
+
+    def _build_layout(self):
+        # The bottom bar goes first: in a small window, what is packed last gets squeezed out.
+        bottom = ttk.Frame(self)
+        bottom.pack(fill="x", side="bottom")
+        if updates.is_dev_copy():
+            self.update_button = UpdateButton(bottom, self._restart)
+            self.update_button.pack(side="right", padx=4, pady=2)
+        self.status = ttk.Label(bottom, text="", relief="sunken", anchor="w", padding=(8, 2))
+        self.status.pack(side="left", fill="x", expand=True)
+
+        paned = ttk.PanedWindow(self, orient="horizontal")
+        paned.pack(fill="both", expand=True)
+
+        # Left: student list
+        left = ttk.Frame(paned, padding=(10, 10, 4, 10))
+        ttk.Label(left, text="Students", font=ui_font(12, "bold")).pack(anchor="w")
+        self.search_var = tk.StringVar()
+        self.search_var.trace_add("write", lambda *_: self._load_students())
+        search = ttk.Entry(left, textvariable=self.search_var)
+        search.pack(fill="x", pady=(4, 2))
+        self.subject_filter = tk.StringVar(value="All subjects")
+        self.subject_combo = ttk.Combobox(left, textvariable=self.subject_filter,
+                                          state="readonly", values=["All subjects"])
+        self.subject_combo.pack(fill="x", pady=(2, 2))
+        self.subject_combo.bind("<<ComboboxSelected>>", lambda e: self._load_students())
+        self.tag_filter = tk.StringVar(value=ALL_TAGS)
+        self.tag_combo = ttk.Combobox(left, textvariable=self.tag_filter,
+                                      state="readonly", values=[ALL_TAGS])
+        self.tag_combo.pack(fill="x", pady=(0, 2))
+        self.tag_combo.bind("<<ComboboxSelected>>", lambda e: self._load_students())
+        self.show_inactive = tk.BooleanVar(value=False)
+        ttk.Checkbutton(left, text="Show inactive students", variable=self.show_inactive,
+                        command=self._load_students).pack(anchor="w", pady=(0, 4))
+        self.students = Table(left, [("name", "Name", 135), ("year", "Year", 75),
+                                     ("last", "Last meeting", 95)],
+                              height=20, stretch_col="name")
+        self.students.pack(fill="both", expand=True)
+        self.students.bind_select(self._on_student_select)
+        self.students.bind_activate(self._edit_student)
+        bar = ttk.Frame(left)
+        bar.pack(fill="x", pady=(6, 0))
+        ttk.Button(bar, text="+ New student", command=self._add_student).pack(side="left")
+        ttk.Button(bar, text="Edit", command=self._edit_student).pack(side="left", padx=4)
+        paned.add(left, weight=0)
+
+        # Right: details
+        right = ttk.Frame(paned, padding=(4, 10, 10, 10))
+        head = ttk.Frame(right)
+        head.pack(fill="x")
+        self.header = ttk.Label(head, text="", style="Header.TLabel")
+        self.header.pack(anchor="w")
+        self.subheader = ttk.Label(head, text="", style="Sub.TLabel")
+        self.subheader.pack(anchor="w")
+
+        self.tabs = ttk.Notebook(right)
+        self.tabs.pack(fill="both", expand=True, pady=(8, 0))
+        self._build_overview_tab()
+        self._build_meetings_tab()
+        self._build_messages_tab()
+        self._build_practice_tab()
+        paned.add(right, weight=1)
+
+    def _build_overview_tab(self):
+        tab = ttk.Frame(self.tabs, padding=12)
+        self.tabs.add(tab, text="Overview")
+        stats = ttk.Frame(tab)
+        stats.pack(fill="x")
+        self.stat_labels = {}
+        for i, (key, cap) in enumerate([("meetings", "meetings"), ("hours", "hours tutored"),
+                                        ("messages", "parent messages"),
+                                        ("attempts", "assignments logged"),
+                                        ("accuracy", "accuracy")]):
+            box = ttk.Frame(stats, padding=(0, 0, 30, 0))
+            box.grid(row=0, column=i, sticky="w")
+            lbl = ttk.Label(box, text="—", style="Stat.TLabel")
+            lbl.pack(anchor="w")
+            ttk.Label(box, text=cap, style="StatCap.TLabel").pack(anchor="w")
+            self.stat_labels[key] = lbl
+
+        info = ttk.Frame(tab, padding=(0, 16, 0, 0))
+        info.pack(fill="x")
+        self.info_vars = {}
+        for r, (key, label) in enumerate([("last_meeting", "Last meeting"),
+                                          ("last_message", "Last parent message"),
+                                          ("up_next", "Up next"),
+                                          ("their_time", "Their time now"),
+                                          ("subjects", "Subjects"),
+                                          ("tags", "Tags"),
+                                          ("year", "Year"), ("grad", "Graduation"),
+                                          ("contacts", "Contacts")]):
+            ttk.Label(info, text=label + ":", font=ui_font(10, "bold")).grid(
+                row=r, column=0, sticky="nw", padx=(0, 12), pady=2)
+            var = tk.StringVar()
+            ttk.Label(info, textvariable=var).grid(row=r, column=1, sticky="w", pady=2)
+            self.info_vars[key] = var
+
+        # Notes typed before the Notes box left the student form. Shown only for
+        # students who have some (see _show_old_notes), so nothing is lost.
+        self.old_notes_frame = ttk.Frame(tab)
+        ttk.Label(self.old_notes_frame, text="Earlier notes", font=ui_font(10, "bold")).pack(
+            anchor="w", pady=(16, 2))
+        self.overview_notes = ScrolledText(self.old_notes_frame, height=6, readonly=True)
+        self.overview_notes.pack(fill="both", expand=True)
+
+        self.summary_label = ttk.Label(tab, text="Latest meeting summary",
+                                       font=ui_font(10, "bold"))
+        self.summary_label.pack(anchor="w", pady=(12, 2))
+        self.overview_summary = ScrolledText(tab, height=8, readonly=True)
+        self.overview_summary.pack(fill="both", expand=True)
+
+    def _build_list_tab(self, title, columns, stretch, add, edit, delete, preview_label):
+        tab = ttk.Frame(self.tabs, padding=12)
+        self.tabs.add(tab, text=title)
+        bar = ttk.Frame(tab)
+        bar.pack(fill="x", pady=(0, 6))
+        ttk.Button(bar, text=f"+ {add[0]}", command=add[1]).pack(side="left")
+        ttk.Button(bar, text="Edit", command=edit).pack(side="left", padx=4)
+        ttk.Button(bar, text="Delete", command=delete).pack(side="left")
+        paned = ttk.PanedWindow(tab, orient="vertical")
+        paned.pack(fill="both", expand=True)
+        table = Table(paned, columns, height=8, stretch_col=stretch)
+        paned.add(table, weight=1)
+        holder = ttk.Frame(paned)
+        ttk.Label(holder, text=preview_label, font=ui_font(10, "bold")).pack(
+            anchor="w", pady=(6, 2))
+        preview = ScrolledText(holder, height=10, readonly=True)
+        preview.pack(fill="both", expand=True)
+        paned.add(holder, weight=2)
+        table.bind_activate(edit)
+        return table, preview
+
+    def _build_meetings_tab(self):
+        self.meetings, self.meeting_preview = self._build_list_tab(
+            "Meetings",
+            [("when", "Date / time", 150), ("theirs", "Student's time", 130),
+             ("len", "Minutes", 70), ("title", "Title / focus", 220),
+             ("summary", "Summary", 350)],
+            "summary", ("Log meeting", self._add_meeting), self._edit_meeting,
+            self._delete_meeting, "AI summary & notes")
+        self.meetings.bind_select(self._preview_meeting)
+
+    def _build_messages_tab(self):
+        self.messages, self.message_preview = self._build_list_tab(
+            "Parent Messages",
+            [("when", "Sent", 150), ("channel", "Via", 90), ("to", "To", 160),
+             ("subject", "Subject", 380)],
+            "subject", ("Log message", self._add_message), self._edit_message,
+            self._delete_message, "Message")
+        self.messages.bind_select(self._preview_message)
+
+    def _build_practice_tab(self):
+        tab = ttk.Frame(self.tabs, padding=12)
+        self.tabs.add(tab, text="Practice")
+        bar = ttk.Frame(tab)
+        bar.pack(fill="x", pady=(0, 6))
+        ttk.Label(bar, text="Curriculum:").pack(side="left")
+        self.curr_var = tk.StringVar()
+        self.curr_combo = ttk.Combobox(bar, textvariable=self.curr_var, state="readonly", width=26)
+        self.curr_combo.pack(side="left", padx=(4, 12))
+        self.curr_combo.bind("<<ComboboxSelected>>", lambda e: self._curriculum_changed())
+        ttk.Label(bar, text="Show:").pack(side="left")
+        self.show_var = tk.StringVar(value="All")
+        show = ttk.Combobox(bar, textvariable=self.show_var, state="readonly", width=17,
+                            values=["All", "Not done yet", "Done", "Needs work (<80%)", "Planned"])
+        show.pack(side="left", padx=4)
+        show.bind("<<ComboboxSelected>>", lambda e: self._load_practice())
+        ttk.Button(bar, text="Problem library…", command=self._open_library).pack(side="right")
+        ttk.Button(bar, text="Collapse all",
+                   command=lambda: self._expand_all(False)).pack(side="right", padx=4)
+        ttk.Button(bar, text="Expand all", command=lambda: self._expand_all(True)).pack(side="right")
+
+        bar2 = ttk.Frame(tab)
+        bar2.pack(fill="x", pady=(0, 6))
+        ttk.Label(bar2, text="Selected assignment:").pack(side="left", padx=(0, 6))
+        ttk.Button(bar2, text="+ Log completion",
+                   command=self._log_completion).pack(side="left")
+        ttk.Button(bar2, text="+ Next session",
+                   command=lambda: self._plan_selected("Session")).pack(side="left", padx=4)
+        ttk.Button(bar2, text="+ Homework",
+                   command=lambda: self._plan_selected("Homework")).pack(side="left")
+        ttk.Button(bar2, text="Remove from plan",
+                   command=self._unplan_selected).pack(side="left", padx=4)
+
+        paned = ttk.PanedWindow(tab, orient="vertical")
+        paned.pack(fill="both", expand=True)
+
+        split = ttk.PanedWindow(paned, orient="horizontal")
+        holder = ttk.Frame(split)
+        holder.columnconfigure(0, weight=1)
+        holder.rowconfigure(0, weight=1)
+        cols = [("plan", "Planned", 95), ("status", "Status", 90), ("date", "Completed", 100), ("where", "Where", 90),
+                ("result", "Result", 170), ("score", "Score", 70)]
+        tree = ttk.Treeview(holder, columns=[c[0] for c in cols], show="tree headings",
+                            selectmode="browse")
+        tree.heading("#0", text="Assignment")
+        tree.column("#0", width=300, stretch=True)
+        for key, head, width in cols:
+            tree.heading(key, text=head)
+            tree.column(key, width=width, stretch=False, anchor="w")
+        vsb = ttk.Scrollbar(holder, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=vsb.set)
+        tree.grid(row=0, column=0, sticky="nsew")
+        vsb.grid(row=0, column=1, sticky="ns")
+        tree.tag_configure("section", font=ui_font(11, "bold"), background="#e8eef6",
+                           foreground=TEXT_FG)
+        tree.tag_configure("group", font=ui_font(10, "bold"))
+        tree.tag_configure("good", background="#e6f4ea", foreground=TEXT_FG)
+        tree.tag_configure("needswork", background="#fdeee0", foreground=TEXT_FG)
+        tree.bind("<<TreeviewSelect>>", lambda e: self._load_history())
+        tree.bind("<Double-1>", self._checklist_double_click)
+        tree.bind("<Return>", lambda e: self._log_completion())
+        for event in RIGHT_CLICK_EVENTS:
+            tree.bind(event, self._checklist_menu)
+        tree.tag_configure("planned", foreground=ACCENT)
+        self.checklist = tree
+        self._group_iids: dict = {}
+        split.add(holder, weight=3)
+        split.add(self._build_up_next(split), weight=1)
+        paned.add(split, weight=3)
+
+        self.check_menu = tk.Menu(self, tearoff=False)
+        self.check_menu.add_command(label="Log completion…", command=self._log_completion)
+        self.check_menu.add_separator()
+        self.check_menu.add_command(label="Add to next session",
+                                    command=lambda: self._plan_selected("Session"))
+        self.check_menu.add_command(label="Assign as homework",
+                                    command=lambda: self._plan_selected("Homework"))
+        self.check_menu.add_command(label="Remove from plan", command=self._unplan_selected)
+
+        hist = ttk.Frame(paned)
+        top = ttk.Frame(hist)
+        top.pack(fill="x", pady=(8, 2))
+        self.hist_label = ttk.Label(top, text="", font=ui_font(10, "bold"))
+        self.hist_label.pack(side="left")
+        ttk.Button(top, text="Delete", command=self._delete_attempt).pack(side="right")
+        ttk.Button(top, text="Edit", command=self._edit_attempt).pack(side="right", padx=4)
+        ttk.Button(top, text="+ Log completion", command=self._log_completion).pack(side="right")
+        self.attempts = Table(hist, [("when", "Completed", 140), ("where", "Where", 90),
+                                     ("result", "Result", 170), ("score", "Score", 70),
+                                     ("notes", "Notes", 300)], height=4, stretch_col="notes")
+        self.attempts.pack(fill="both", expand=True)
+        self.attempts.bind_activate(self._edit_attempt)
+        paned.add(hist, weight=1)
+
+    def _build_up_next(self, master):
+        frame = ttk.Frame(master, padding=(8, 0, 0, 0))
+        ttk.Label(frame, text="Up next", font=ui_font(11, "bold")).pack(anchor="w")
+        ttk.Label(frame, text="Double-click to log it as done.", style="Sub.TLabel").pack(
+            anchor="w")
+        holder = ttk.Frame(frame)
+        holder.pack(fill="both", expand=True, pady=4)
+        holder.columnconfigure(0, weight=1)
+        holder.rowconfigure(0, weight=1)
+        tree = ttk.Treeview(holder, columns=("added",), show="tree headings",
+                            selectmode="browse")
+        tree.heading("#0", text="Assignment")
+        tree.heading("added", text="Added")
+        tree.column("#0", width=220, stretch=True)
+        tree.column("added", width=70, stretch=False)
+        vsb = ttk.Scrollbar(holder, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=vsb.set)
+        tree.grid(row=0, column=0, sticky="nsew")
+        vsb.grid(row=0, column=1, sticky="ns")
+        tree.tag_configure("head", font=ui_font(10, "bold"), background="#e8eef6",
+                           foreground=TEXT_FG)
+        tree.bind("<Double-1>", self._up_next_double_click)
+        tree.bind("<<TreeviewSelect>>", lambda e: self._up_next_selected())
+        self.up_next = tree
+        btns = ttk.Frame(frame)
+        btns.pack(fill="x")
+        ttk.Button(btns, text="↑", width=3,
+                   command=lambda: self._move_plan(-1)).pack(side="left")
+        ttk.Button(btns, text="↓", width=3,
+                   command=lambda: self._move_plan(1)).pack(side="left", padx=4)
+        ttk.Button(btns, text="Remove", command=self._remove_plan).pack(side="left")
+        ttk.Button(btns, text="Done…", command=self._log_from_plan).pack(side="right")
+        return frame
+
+    # -- data folder ----------------------------------------------------
+    def _tick(self):
+        """Every minute: follow the computer's time zone, and move the student's clock on."""
+        self._follow_timezone()
+        self._watch_in_use()
+        self.after(CLOCK_MS, self._tick)
+
+    def _follow_timezone(self):
+        if self.tk.call("grab", "current"):
+            return  # a form is open: what's typed in it belongs to the zone it opened in
+        refresh_timezone()
+        if self.db and times.my_zone() != self._zone_shown:
+            self._show_status()
+            self._load_students()  # reloads every time on screen
+        elif self.db and self.student_id is not None:
+            self._show_their_time(self.db.get_student(self.student_id))
+
+    def _show_status(self):
+        self._zone_shown = times.my_zone()
+        self.status.configure(text=f"Data folder: {self.db.data_dir}      "
+                                   f"Your time zone: {times.describe_my_zone()}")
+
+    def _show_their_time(self, student):
+        self.info_vars["their_time"].set(times.describe_zone_now(student["time_zone"])
+                                         or "— (no time zone set)")
+
+    def _startup(self):
+        self.after(CLOCK_MS, self._tick)
+        folder = config.get_data_dir()
+        if folder and folder.is_dir() and self._open_db(folder):
+            return
+        if self._kept_out:
+            return  # stay open without data: Settings or the update button can sort it out
+        if folder:
+            messagebox.showwarning(
+                APP_TITLE, f"The data folder\n\n{folder}\n\ncan't be found (is the drive "
+                "connected?). Please choose where your student data lives.", parent=self)
+        else:
+            messagebox.showinfo(
+                APP_TITLE, "Welcome! Choose the folder where your student data should be "
+                "kept.\n\nIf you already have data, pick the folder that contains "
+                "organizer.db. Otherwise pick (or create) an empty folder.", parent=self)
+        if not self._choose_folder() and not self._kept_out:
+            self.destroy()
+
+    def _choose_folder(self) -> bool:
+        path = filedialog.askdirectory(parent=self, title="Choose your student data folder",
+                                       mustexist=False)
+        if not path:
+            return self.db is not None
+        if self._open_db(Path(path)):
+            config.set_data_dir(Path(path))
+            return True
+        return self.db is not None
+
+    def _open_db(self, folder: Path) -> bool:
+        other = in_use.other_computer(folder)
+        if other and not messagebox.askyesno(
+                APP_TITLE, f"This data is open on {in_use.describe(other)}.\n\nIf the app is "
+                "open there, close it and let Google Drive (or your other sync app) finish first. "
+                "Otherwise changes made on one computer can be lost.\n\nIf that computer is off, "
+                "or the app closed unexpectedly, it is safe to open it here.\n\nOpen it anyway?",
+                icon="warning", parent=self):
+            self._kept_out = True
+            return False
+        try:
+            new_db = Database(folder)
+        except NewerData as exc:
+            self._kept_out = True
+            messagebox.showwarning(APP_TITLE, str(exc), parent=self)
+            return False
+        except Exception as exc:
+            messagebox.showerror(APP_TITLE, f"Couldn't open data in {folder}:\n\n{exc}",
+                                 parent=self)
+            return False
+        self._let_go()
+        self.db = new_db
+        self._lock = in_use.claim(folder)
+        self._told_taken_over = False
+        self._kept_out = False
+        self.student_id = None
+        self._show_status()
+        self._load_students()
+        return True
+
+    def _open_folder(self):
+        if self.db:
+            open_path(self.db.data_dir)
+
+    # -- students ---------------------------------------------------------
+    def _load_students(self):
+        if not self.db:
+            return
+        chosen = {}
+        for kind, combo, var, everyone in (
+                ("subject", self.subject_combo, self.subject_filter, "All subjects"),
+                ("tag", self.tag_combo, self.tag_filter, ALL_TAGS)):
+            names = self.db.names(kind)
+            combo.configure(values=[everyone] + names)
+            chosen[kind] = var.get() if var.get() in names else ""
+            if not chosen[kind]:
+                var.set(everyone)
+        rows = self.db.list_students(self.show_inactive.get(), self.search_var.get().strip(),
+                                     chosen["subject"], chosen["tag"])
+        last = self.db.last_meetings()
+        self.students.load([(r["id"], (_display_name(r) + ("" if r["active"] else "  (inactive)"),
+                                       year_label(r["grad_date"], short=True),
+                                       (last.get(r["id"]) or "")[:10]))
+                            for r in rows])
+        if self.student_id is not None and self.students.tree.exists(str(self.student_id)):
+            self.students.select(self.student_id)
+        elif rows:
+            self.students.select(rows[0]["id"])
+        else:
+            self.student_id = None
+        self._refresh_student()
+
+    def _on_student_select(self):
+        sid = self.students.selected_id()
+        if sid != self.student_id:
+            self.student_id = sid
+            self._refresh_student()
+
+    def _require_student(self) -> bool:
+        if not self.db:
+            return False
+        if self.student_id is None:
+            messagebox.showinfo(APP_TITLE, "Select a student first (or add one).", parent=self)
+            return False
+        return True
+
+    def _add_student(self):
+        if not self.db:
+            return
+        dlg = FormDialog(self, "New student", self._student_fields(),
+                         initial={"active": True}, validate=_validate_student)
+        if dlg.result:
+            self.student_id = self.db.add_student(**dlg.result)
+            self._save_student_lists(dlg.result)
+            self.search_var.set("")
+            self.subject_filter.set("All subjects")
+            self.tag_filter.set(ALL_TAGS)
+            self._load_students()
+
+    def _edit_student(self):
+        if not self._require_student():
+            return
+        row = self.db.get_student(self.student_id)
+        initial = dict(row)
+        initial["subjects"] = self.db.get_student_subjects(self.student_id)
+        initial["tags"] = self.db.get_student_tags(self.student_id)
+        initial["time_zone"] = times.zone_label(row["time_zone"])
+        initial["contacts"] = as_dicts(self.db.list_contacts(self.student_id))
+        dlg = FormDialog(self, f"Edit {row['name']}", self._student_fields(), initial=initial,
+                         validate=_validate_student)
+        if dlg.result:
+            self.db.update_student(self.student_id, **dlg.result)
+            self._save_student_lists(dlg.result)
+            if not dlg.result["active"] and not self.show_inactive.get():
+                self.student_id = None
+            self._load_students()
+
+    def _save_student_lists(self, values: dict):
+        """Save the parts of the student form that live in their own tables."""
+        self.db.set_student_subjects(self.student_id, values["subjects"])
+        self.db.set_student_tags(self.student_id, values["tags"])
+        self.db.set_student_contacts(self.student_id, values["contacts"])
+
+    def _student_fields(self) -> list[dict]:
+        lists = [{"key": key, "label": label, "kind": "checklist",
+                  "options": self.db.names(kind),
+                  "manage": lambda parent, kind=kind: self._manage_list(parent, kind),
+                  "manage_label": "Edit list…"}
+                 for kind, key, label in (("subject", "subjects", "Subjects"),
+                                          ("tag", "tags", "Tags"))]
+        *fields, active = STUDENT_FIELDS  # 'Active student' stays last
+        return [*fields, *lists, contacts_field(), active]
+
+    def _manage_list(self, parent, kind):
+        dlg = NameListDialog(parent, self.db, kind)
+        return self.db.names(kind), dlg.renames
+
+    def _edit_list(self, kind):
+        if not self.db:
+            return
+        dlg = NameListDialog(self, self.db, kind)
+        if dlg.changed:
+            self._load_students()
+
+    def _delete_student(self):
+        if not self._require_student():
+            return
+        row = self.db.get_student(self.student_id)
+        if not confirm(self, "Delete student",
+                       f"Permanently delete {row['name']} and ALL of their contacts, meetings, "
+                       "parent messages and practice history?\n\nTip: to just hide a student, edit "
+                       "them and untick 'Active student' instead."):
+            return
+        self.db.delete_student(self.student_id)
+        self.student_id = None
+        self._load_students()
+
+    def _refresh_student(self):
+        has = self.db is not None and self.student_id is not None
+        if not has:
+            self.header.configure(text="No student selected" if self.db else "")
+            self.subheader.configure(text="Add a student with “+ New student”." if self.db else "")
+            for t in (self.meetings, self.messages, self.attempts):
+                t.load([])
+            self.checklist.delete(*self.checklist.get_children())
+            self.up_next.delete(*self.up_next.get_children())
+            for p in (self.meeting_preview, self.message_preview, self.overview_summary):
+                p.set("")
+            self._show_old_notes("")
+            for v in self.info_vars.values():
+                v.set("")
+            for lbl in self.stat_labels.values():
+                lbl.configure(text="—")
+            return
+        s = self.db.get_student(self.student_id)
+        self.header.configure(text=_display_name(s))
+        bits = [year_label(s["grad_date"]),
+                ", ".join(self.db.get_student_subjects(self.student_id)),
+                ", ".join(self.db.get_student_tags(self.student_id)),
+                "" if s["active"] else "inactive"]
+        self.subheader.configure(text="  ·  ".join(b for b in bits if b))
+        self._refresh_overview(s)
+        self._load_meetings()
+        self._load_messages()
+        self._load_practice()
+
+    def _refresh_overview(self, s=None):
+        s = s or self.db.get_student(self.student_id)
+        st = self.db.student_stats(self.student_id)
+        self.stat_labels["meetings"].configure(text=str(st["meeting_count"]))
+        self.stat_labels["hours"].configure(text=f"{(st['total_minutes'] or 0) / 60:.1f}")
+        self.stat_labels["messages"].configure(text=str(st["message_count"]))
+        self.stat_labels["attempts"].configure(text=str(st["attempt_count"]))
+        self.stat_labels["accuracy"].configure(
+            text="—" if st["accuracy"] is None else f"{st['accuracy']:.0%}")
+        self.info_vars["last_meeting"].set(_pretty_date(st["last_meeting"]))
+        self.info_vars["last_message"].set(_pretty_date(st["last_message"]))
+        self._show_their_time(s)
+        plan = self.db.list_plan(self.student_id)
+        parts = []
+        for kind, word in (("Session", "next session"), ("Homework", "homework")):
+            items = [i for i in plan if i["kind"] == kind]
+            if items:
+                first = " › ".join(b for b in (items[0]["topic"], items[0]["number"]) if b)
+                more = f" +{len(items) - 1} more" if len(items) > 1 else ""
+                parts.append(f"{word.capitalize()}: {first}{more}")
+        self.info_vars["up_next"].set("     ".join(parts) or "Nothing planned")
+        self.info_vars["subjects"].set(
+            ", ".join(self.db.get_student_subjects(self.student_id)) or "—")
+        self.info_vars["tags"].set(", ".join(self.db.get_student_tags(self.student_id)) or "—")
+        self.info_vars["year"].set(year_label(s["grad_date"]) or "— (add a graduation date)")
+        self.info_vars["grad"].set(format_grad(s["grad_date"]) or "—")
+        self.info_vars["contacts"].set("\n".join(
+            describe_contact(c, s["preferred_name"] or s["name"])
+            for c in self.db.list_contacts(self.student_id)) or "—")
+        self._show_old_notes(s["notes"])
+        meetings = self.db.list_meetings(self.student_id)
+        if meetings:
+            m = meetings[0]
+            self.overview_summary.set(f"{m['meeting_at']} — {m['title']}\n\n"
+                                      f"{m['ai_summary'] or '(no summary yet)'}")
+        else:
+            self.overview_summary.set("No meetings logged yet.")
+
+    def _show_old_notes(self, text: str | None):
+        self.overview_notes.set(text)
+        if text:
+            self.old_notes_frame.pack(fill="both", expand=True, before=self.summary_label)
+        else:
+            self.old_notes_frame.pack_forget()
+
+    def _after_change(self):
+        """Refresh everything that might show counts or dates after an edit."""
+        self._refresh_overview()
+        self._load_students()
+
+    # -- meetings ---------------------------------------------------------
+    def _load_meetings(self):
+        rows = self.db.list_meetings(self.student_id)
+        zone = self.db.get_student(self.student_id)["time_zone"]
+        self.meetings.load([(m["id"], (m["meeting_at"], times.in_zone(m["meeting_at"], zone),
+                                       m["duration_min"], m["title"],
+                                       first_line(m["ai_summary"], 120)))
+                            for m in rows])
+        if self.meetings.selected_id() is None and rows:
+            self.meetings.select(rows[0]["id"])
+        self._preview_meeting()
+
+    def _preview_meeting(self):
+        mid = self.meetings.selected_id()
+        if mid is None:
+            self.meeting_preview.set("")
+            return
+        m = self.db.get_meeting(mid)
+        text = m["ai_summary"] or "(no AI summary yet — double-click the meeting to add one)"
+        if m["notes"]:
+            text += f"\n\n— My notes —\n{m['notes']}"
+        self.meeting_preview.set(text)
+
+    def _add_meeting(self):
+        if not self._require_student():
+            return
+        dlg = FormDialog(self, "Log meeting", MEETING_FIELDS,
+                         initial={"meeting_at": times.today_at(config.get_meeting_time()),
+                                  "duration_min": 60},
+                         validate=_validate_meeting)
+        if dlg.result:
+            mid = self.db.add_meeting(self.student_id, **dlg.result)
+            self.tabs.select(1)
+            self._load_meetings()
+            self.meetings.select(mid)
+            self._after_change()
+
+    def _edit_meeting(self):
+        mid = self.meetings.selected_id()
+        if mid is None:
+            return
+        dlg = FormDialog(self, "Edit meeting", MEETING_FIELDS,
+                         initial=dict(self.db.get_meeting(mid)), validate=_validate_meeting)
+        if dlg.result:
+            self.db.update_meeting(mid, **dlg.result)
+            self._load_meetings()
+            self._after_change()
+
+    def _delete_meeting(self):
+        mid = self.meetings.selected_id()
+        if mid is None:
+            return
+        m = self.db.get_meeting(mid)
+        if confirm(self, "Delete meeting", f"Delete the meeting on {m['meeting_at']}?"):
+            self.db.delete_meeting(mid)
+            self._load_meetings()
+            self._after_change()
+
+    # -- messages ---------------------------------------------------------
+    def _message_fields(self):
+        s = self.db.get_student(self.student_id)
+        people = recipients(self.db.list_contacts(self.student_id),
+                            s["preferred_name"] or s["name"])
+        return [
+            {"key": "sent_at", "label": "Sent", "kind": "custom", "make": DateTimeField},
+            {"key": "channel", "label": "Sent via", "kind": "combo", "options": CHANNELS},
+            {"key": "recipient", "label": "To", "kind": "combo", "options": people},
+            {"key": "subject", "label": "Subject"},
+            {"key": "body", "label": "Message", "kind": "text", "height": 14, "paste": True,
+             "weight": 3},
+        ], people
+
+    def _load_messages(self):
+        rows = self.db.list_messages(self.student_id)
+        self.messages.load([(m["id"], (m["sent_at"], m["channel"], m["recipient"],
+                                       m["subject"] or first_line(m["body"], 100)))
+                            for m in rows])
+        if self.messages.selected_id() is None and rows:
+            self.messages.select(rows[0]["id"])
+        self._preview_message()
+
+    def _preview_message(self):
+        mid = self.messages.selected_id()
+        if mid is None:
+            self.message_preview.set("")
+            return
+        m = self.db.get_message(mid)
+        header = f"To: {m['recipient']}   ·   Via: {m['channel']}   ·   Sent: {m['sent_at']}"
+        if m["subject"]:
+            header += f"\nSubject: {m['subject']}"
+        self.message_preview.set(f"{header}\n\n{m['body']}")
+
+    def _add_message(self):
+        if not self._require_student():
+            return
+        fields, people = self._message_fields()
+        dlg = FormDialog(self, "Log parent message", fields,
+                         initial={"sent_at": now_str(), "channel": "Email",
+                                  "recipient": people[0] if people else ""},
+                         validate=_validate_message)
+        if dlg.result:
+            mid = self.db.add_message(self.student_id, **dlg.result)
+            self.tabs.select(2)
+            self._load_messages()
+            self.messages.select(mid)
+            self._after_change()
+
+    def _edit_message(self):
+        mid = self.messages.selected_id()
+        if mid is None:
+            return
+        fields, _ = self._message_fields()
+        dlg = FormDialog(self, "Edit parent message", fields,
+                         initial=dict(self.db.get_message(mid)), validate=_validate_message)
+        if dlg.result:
+            self.db.update_message(mid, **dlg.result)
+            self._load_messages()
+            self._after_change()
+
+    def _delete_message(self):
+        mid = self.messages.selected_id()
+        if mid is None:
+            return
+        if confirm(self, "Delete message", "Delete this parent message from the log?"):
+            self.db.delete_message(mid)
+            self._load_messages()
+            self._after_change()
+
+    # -- practice ---------------------------------------------------------
+    def _all_tree_items(self, parent=""):
+        for iid in self.checklist.get_children(parent):
+            yield iid
+            yield from self._all_tree_items(iid)
+
+    def _expand_all(self, open_: bool):
+        for iid in self._all_tree_items():
+            if self.checklist.get_children(iid):
+                self.checklist.item(iid, open=open_)
+
+    def _group_iid(self, key) -> str:
+        if key not in self._group_iids:
+            self._group_iids[key] = f"g{len(self._group_iids)}"
+        return self._group_iids[key]
+
+    def _curriculum_changed(self):
+        settings = config.load()
+        settings["practice_set"] = self.curr_var.get()
+        config.save(settings)
+        self._load_practice()
+
+    def _current_set(self):
+        sets = self.db.list_problem_sets()
+        names = [s["name"] for s in sets]
+        self.curr_combo.configure(values=names)
+        if self.curr_var.get() not in names:
+            saved = config.load().get("practice_set")
+            self.curr_var.set(saved if saved in names else (names[0] if names else ""))
+        return next((s for s in sets if s["name"] == self.curr_var.get()), None)
+
+    def _load_practice(self):
+        tree = self.checklist
+        first_load = not self._group_iids
+        opened = {i for i in self._all_tree_items() if tree.item(i, "open")}
+        selected = tree.selection()
+        tree.delete(*tree.get_children())
+        set_row = self._current_set()
+        if set_row is None:
+            tree.insert("", "end", text="No curriculum yet. Click 'Problem library…' and "
+                                        "upload your assignment list.")
+            self._load_history()
+            return
+        if self.student_id is None:
+            self._load_history()
+            self._load_up_next()
+            return
+
+        problems = self.db.list_problems(set_row["id"])
+        latest = self.db.latest_attempts_in_set(self.student_id, set_row["id"])
+        counts = self.db.attempt_counts_in_set(self.student_id, set_row["id"])
+        planned = self.db.open_plan_by_problem(self.student_id)
+        show = self.show_var.get()
+        stats: dict = {}   # group key -> [total, done, score_sum, scored]
+        groups: dict = {}  # group key -> iid
+
+        for p in problems:
+            a = latest.get(p["id"])
+            sc = score_of(a) if a else None
+            sec_key = ("s", p["section"])
+            top_key = ("t", p["section"], p["topic"])
+            for key in (sec_key, top_key):
+                st = stats.setdefault(key, [0, 0, 0.0, 0])
+                st[0] += 1
+                if a:
+                    st[1] += 1
+                    if sc is not None:
+                        st[2] += sc
+                        st[3] += 1
+            if show == "Not done yet" and a:
+                continue
+            if show == "Done" and not a:
+                continue
+            if show.startswith("Needs") and (sc is None or sc >= 0.8):
+                continue
+            if show == "Planned" and p["id"] not in planned:
+                continue
+            if sec_key not in groups:
+                groups[sec_key] = tree.insert("", "end", iid=self._group_iid(sec_key),
+                                              text=p["section"] or "(no section)",
+                                              tags=("section",))
+            if top_key not in groups:
+                groups[top_key] = tree.insert(groups[sec_key], "end",
+                                              iid=self._group_iid(top_key),
+                                              text=p["topic"] or "(no topic)", tags=("group",))
+            label = p["number"] or first_line(p["prompt"], 50) or f"Problem {p['id']}"
+            if a:
+                n = counts.get(p["id"], 1)
+                values = (planned.get(p["id"], ""),
+                          "✓ Done" + (f" ×{n}" if n > 1 else ""), a["attempted_at"][:10],
+                          "In session" if a["context"] == "Session" else "Homework",
+                          result_text(a), "" if sc is None else f"{sc:.0%}")
+                tags = ("good",) if sc is None or sc >= 0.8 else ("needswork",)
+            else:
+                values = (planned.get(p["id"], ""), "—", "", "", "", "")
+                tags = ("planned",) if p["id"] in planned else ()
+            tree.insert(groups[top_key], "end", iid=f"p{p['id']}", text=label,
+                        values=values, tags=tags)
+
+        for key, iid in groups.items():
+            total, done, ssum, scored = stats[key]
+            tree.item(iid, values=("", f"{done}/{total} done", "", "", "",
+                                   f"{ssum / scored:.0%}" if scored else ""))
+            if show != "All":
+                tree.item(iid, open=True)
+            elif first_load:
+                tree.item(iid, open=(key[0] == "s"))
+            else:
+                tree.item(iid, open=iid in opened)
+        if not groups:
+            tree.insert("", "end", text="Nothing matches this filter.")
+        if selected and tree.exists(selected[0]):
+            tree.selection_set(selected[0])
+            tree.see(selected[0])
+        self._load_history()
+        self._load_up_next()
+
+    def _selected_problem_id(self):
+        sel = self.checklist.selection()
+        if sel and sel[0].startswith("p") and sel[0][1:].isdigit():
+            return int(sel[0][1:])
+        return None
+
+    def _get_problem(self, pid):
+        return self.db.conn.execute("SELECT * FROM problems WHERE id = ?", (pid,)).fetchone()
+
+    def _load_history(self):
+        pid = self._selected_problem_id()
+        if pid is None or self.student_id is None:
+            self.attempts.load([])
+            self.hist_label.configure(text="Select an assignment to see its history")
+            return
+        self.hist_label.configure(text=f"History: {assignment_label(self._get_problem(pid))}")
+        out = []
+        for a in self.db.list_attempts_for_problem(self.student_id, pid):
+            sc = score_of(a)
+            out.append((a["id"], (a["attempted_at"],
+                                  "In session" if a["context"] == "Session" else "Homework",
+                                  result_text(a), "" if sc is None else f"{sc:.0%}",
+                                  first_line(a["notes"], 80))))
+        self.attempts.load(out)
+
+    def _checklist_double_click(self, event):
+        row = self.checklist.identify_row(event.y)
+        if row.startswith("p") and row[1:].isdigit():
+            self.checklist.selection_set(row)
+            self._log_completion()
+
+    def _log_completion(self):
+        if not self._require_student():
+            return
+        if not self.db.list_problem_sets():
+            if messagebox.askyesno(APP_TITLE, "There's no assignment list yet. Open the "
+                                   "Problem Library to upload one?", parent=self):
+                self._open_library()
+            return
+        pid = self._selected_problem_id()
+        if pid is None:
+            messagebox.showinfo(APP_TITLE, "Select an assignment in the Practice list first "
+                                "(expand a topic to see its assignments).", parent=self)
+            return
+        self._record_completion(pid)
+
+    def _record_completion(self, pid: int, default_context: str | None = None):
+        if default_context is None:
+            kinds = [i["kind"] for i in self.db.list_plan(self.student_id)
+                     if i["problem_id"] == pid]
+            default_context = kinds[0] if kinds else None
+        dlg = CompletionDialog(self, self.db, self._get_problem(pid),
+                               default_context=default_context)
+        if dlg.result:
+            aid = self.db.add_attempt(self.student_id, problem_id=pid, **dlg.result)
+            self.db.complete_plan_items(self.student_id, pid, aid)
+            self._load_practice()
+            self._refresh_overview()
+
+    def _edit_attempt(self):
+        aid = self.attempts.selected_id()
+        if aid is None:
+            return
+        a = self.db.get_attempt(aid)
+        dlg = CompletionDialog(self, self.db, self._get_problem(a["problem_id"]),
+                               initial=dict(a))
+        if dlg.result:
+            self.db.update_attempt(aid, **dlg.result)
+            self._load_practice()
+            self._refresh_overview()
+
+    def _delete_attempt(self):
+        aid = self.attempts.selected_id()
+        if aid is None:
+            return
+        if confirm(self, "Delete completion", "Delete this entry from the history?"):
+            self.db.delete_attempt(aid)
+            self._load_practice()
+            self._refresh_overview()
+
+    # -- planning -----------------------------------------------------------
+    def _load_up_next(self):
+        tree = self.up_next
+        selected = tree.selection()
+        tree.delete(*tree.get_children())
+        if self.db is None or self.student_id is None:
+            return
+        items = self.db.list_plan(self.student_id)
+        heads = {}
+        for kind, title in (("Session", "Next session"), ("Homework", "Homework")):
+            n = sum(1 for i in items if i["kind"] == kind)
+            heads[kind] = tree.insert("", "end", iid=f"h{kind}", text=f"{title} ({n})",
+                                      open=True, tags=("head",))
+        counters = {"Session": 0, "Homework": 0}
+        for i in items:
+            counters[i["kind"]] += 1
+            label = " › ".join(b for b in (i["topic"], i["number"]) if b)
+            tree.insert(heads[i["kind"]], "end", iid=f"q{i['id']}",
+                        text=f"{counters[i['kind']]}. {label}",
+                        values=(datetime.strptime(i["created_at"], DATETIME_FMT)
+                                .strftime("%b %d").replace(" 0", " "),))
+        if selected and tree.exists(selected[0]):
+            tree.selection_set(selected[0])
+
+    def _selected_plan_item(self):
+        sel = self.up_next.selection()
+        if sel and sel[0].startswith("q"):
+            return self.db.get_plan_item(int(sel[0][1:]))
+        return None
+
+    def _up_next_selected(self):
+        """Highlight the matching row in the checklist so its history shows below."""
+        item = self._selected_plan_item()
+        if item is None:
+            return
+        iid = f"p{item['problem_id']}"
+        if not self.checklist.exists(iid) and self.show_var.get() != "All":
+            self.show_var.set("All")
+            self._load_practice()
+        if self.checklist.exists(iid):
+            parent = self.checklist.parent(iid)
+            while parent:
+                self.checklist.item(parent, open=True)
+                parent = self.checklist.parent(parent)
+            self.checklist.selection_set(iid)
+            self.checklist.see(iid)
+
+    def _plan_selected(self, kind: str):
+        if not self._require_student():
+            return
+        pid = self._selected_problem_id()
+        if pid is None:
+            messagebox.showinfo(APP_TITLE, "Select an assignment in the list first "
+                                "(expand a topic to see its assignments).", parent=self)
+            return
+        self.db.add_plan_item(self.student_id, pid, kind)
+        self._load_practice()
+        self._refresh_overview()
+
+    def _unplan_selected(self):
+        pid = self._selected_problem_id()
+        if pid is None or self.student_id is None:
+            return
+        self.db.remove_plan_for_problem(self.student_id, pid)
+        self._load_practice()
+        self._refresh_overview()
+
+    def _move_plan(self, delta: int):
+        item = self._selected_plan_item()
+        if item:
+            self.db.move_plan_item(item["id"], delta)
+            self._load_practice()
+
+    def _remove_plan(self):
+        item = self._selected_plan_item()
+        if item:
+            self.db.remove_plan_item(item["id"])
+            self._load_practice()
+            self._refresh_overview()
+
+    def _log_from_plan(self):
+        item = self._selected_plan_item()
+        if item is None:
+            messagebox.showinfo(APP_TITLE, "Select an item in Up next first.", parent=self)
+            return
+        self._record_completion(item["problem_id"], default_context=item["kind"])
+
+    def _up_next_double_click(self, event):
+        row = self.up_next.identify_row(event.y)
+        if row.startswith("q"):
+            self.up_next.selection_set(row)
+            self._log_from_plan()
+
+    def _checklist_menu(self, event):
+        row = self.checklist.identify_row(event.y)
+        if not (row.startswith("p") and row[1:].isdigit()):
+            return
+        self.checklist.selection_set(row)
+        try:
+            self.check_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.check_menu.grab_release()
+
+    def _open_library(self):
+        if not self.db:
+            return
+        ProblemLibrary(self, self.db, on_change=self._library_changed)
+
+    def _library_changed(self):
+        if self.student_id is not None:
+            self._load_practice()
+            self._refresh_overview()
+
+    # -- misc -------------------------------------------------------------
+    def _about(self):
+        folder = self.db.data_dir if self.db else "(none)"
+        messagebox.showinfo("About", f"{APP_TITLE}\nVersion {__version__}\n"
+                            + (updates.describe_copy() + "\n" if self.update_button else "") + "\n"
+                            f"Data folder:\n{folder}", parent=self)
+
+    def _let_go(self):
+        """Close the data and take our in-use note away."""
+        if self.db:
+            in_use.release(self.db.data_dir, self._lock)
+            self.db.close()
+        self._lock = ""
+
+    def _watch_in_use(self):
+        """Say so, once, if another computer has opened our data since we did."""
+        if (self.db and self._lock and not self._told_taken_over
+                and not in_use.still_ours(self.db.data_dir, self._lock)):
+            self._told_taken_over = True
+            note = in_use.read(self.db.data_dir)
+            messagebox.showwarning(
+                APP_TITLE, f"Your data has also been opened on {in_use.describe(note)}.\n\n"
+                "To avoid losing changes, close the app on one of the two computers.", parent=self)
+
+    def _open_settings(self):
+        SettingsDialog(self, folder=lambda: self.db.data_dir if self.db else None,
+                       change=self._choose_folder, show=self._open_folder,
+                       meeting_time=config.get_meeting_time(),
+                       save_meeting_time=config.set_meeting_time)
+
+    def _quit(self):
+        self._let_go()
+        self.destroy()
+
+    def _restart(self):
+        self._let_go()  # before the new copy opens the same data
+        try:
+            updates.start_again()
+        except OSError as exc:
+            messagebox.showwarning(APP_TITLE, "The update is in place, but the app couldn't "
+                                   f"restart itself. Open it again yourself.\n\n{exc}", parent=self)
+        self.destroy()
+
+
+def main():
+    enable_dpi_awareness()
+    app = App()
+    app.mainloop()

@@ -1,0 +1,36 @@
+# Settings and fixed values
+
+Every value someone might want to change, where it lives, and why it has
+that value. "Why: not recorded" means the code and history give no reason;
+it has not been guessed.
+
+| Value | Now | Where | Why |
+|---|---|---|---|
+| Backups kept | 15 | `db.MAX_BACKUPS` | Why: not recorded |
+| "Needs work" line | below 80% | `app._load_practice` (filter, and row colour), the filter's label `Needs work (<80%)` in `app._build_practice_tab`, and `README.md` | Why: not recorded. **Four copies**; a test checks the two code copies agree at exactly 80% |
+| School year boundary | July 1 | `school.school_year_end`, `school._grad_end` (June 30 for a year-only date) | Stated in `school.py`: school years run July 1 – June 30 |
+| Default subject list | ACT, SAT, Success Skills, Leadership Development | `db.DEFAULT_SUBJECTS` | The four the owner tutors (2026-12-07). Starting list only; the user edits it in the app |
+| Default tag list | Before Software | `db.DEFAULT_TAGS` | Asked for by the owner (2026-12-09). Added once to every data folder; the user edits it in the app |
+| Problem-set subject choices | the subject list | `practice.set_fields` | Suggestions only; any text is accepted |
+| Contact relationships | 9 choices | `contacts.RELATIONSHIPS` | Suggestions only; any text is accepted. "Student themself" is special: no name needed |
+| Message channels | 6 names | `app.CHANNELS` | Suggestions only; any text is accepted |
+| Default meeting length | 60 minutes | `app._add_meeting` | Why: not recorded |
+| Default meeting start time | 5:00 PM today | `config.MEETING_TIME`; changed in Settings (`settings.json`) | The owner's meetings are almost always after 5 PM (2026-12-09) |
+| Outline detection | 3+ assignment cells | `importers.parse_outline_csv` | Why: not recorded |
+| Section detection | ALL CAPS, at most 3 words | `importers._is_section` | Matches the owner's SAT sheet (`MATH`, `READING`) |
+| Mac font size shift | +3 points | `compat.ui_font` | Stated in `compat.py`: macOS draws the same size smaller; its normal UI text is 13 pt |
+| Text colours | `#111111` on `#ffffff` / `#f7f7f7` | `compat.TEXT_FG`, `TEXT_BG`, `TEXT_BG_READONLY` | Stated in `compat.py`: keeps text readable in macOS dark mode |
+| Main window size | 1200×760, minimum 900×560 | `app.App.__init__` | Why: not recorded |
+| Version | 0.1.0 | `student_organizer/__init__.py` | Shown in Help → About. Not used by the build scripts |
+| Student time zones | 38 choices | `times.ZONES`, rules in `assets/timezones/` | Common zones. Bundled because Python on Windows has no rules of its own |
+| Time zone check | every minute | `app.CLOCK_MS` | The student's clock shows minutes |
+| Where updates come from | `main` on the clone's `origin` | `updates.BRANCH` | Finished, tested work only |
+| Update time limit | 60 seconds per step | `updates.TIMEOUT_S` | A small download on a slow connection |
+| Changes listed in an update | 10 | `update_button.MAX_LINES` | More would not fit in a message box |
+| Database version | 7 | `db.SCHEMA_VERSION` | Bump on every table change (see `CHANGE_PROTOCOL.md`) |
+
+## Test-only switches
+
+None. Every test runs with the window hidden, so there is nothing to turn on
+or off. The tests redirect the settings folder to a throwaway location in
+`tests/__init__.py`.
