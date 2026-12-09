@@ -43,9 +43,9 @@ class Settings(unittest.TestCase):
     def test_saving_the_folder_keeps_other_settings(self):
         """Catches: changing the data folder wiping the remembered curriculum
         (app.py stores 'practice_set' in the same file)."""
-        config.save({"practice_set": "SAT"})
+        config.save({"practice_set": "Made-up Set"})
         config.set_data_dir(Path("/made/up/folder"))
-        self.assertEqual(config.load()["practice_set"], "SAT")
+        self.assertEqual(config.load()["practice_set"], "Made-up Set")
 
     def test_damaged_settings_file_is_treated_as_first_run(self):
         """Catches: a half-written settings.json stopping the app from opening."""

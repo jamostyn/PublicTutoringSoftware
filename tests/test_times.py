@@ -20,7 +20,7 @@ class Storage(TempFolderCase):
 
     def test_every_kind_of_time_is_shown_in_the_current_zone(self):
         """Catches: one list, form or total being left in the zone it was entered in."""
-        set_id = self.db.add_problem_set("SAT")
+        set_id = self.db.add_problem_set("Made-up Set")
         pid = self.db.add_problem(set_id, number="Easy 1")
         with computer_in(NEW_YORK), mock.patch("student_organizer.db.now_str",
                                                return_value="2026-12-07 16:30"):
@@ -50,7 +50,7 @@ class Storage(TempFolderCase):
     def test_order_is_by_moment_not_by_clock(self):
         """Catches: a 2 PM New York meeting listed as later than a 1 PM Los Angeles one,
         which really happened two hours after it."""
-        set_id = self.db.add_problem_set("SAT")
+        set_id = self.db.add_problem_set("Made-up Set")
         pid = self.db.add_problem(set_id, number="Easy 1")
         for zone, at, title, missed in ((LOS_ANGELES, "2026-12-07 13:00", "second", 2),
                                         (NEW_YORK, "2026-12-07 14:00", "first", 1)):

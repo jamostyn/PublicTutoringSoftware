@@ -212,22 +212,21 @@ class Upgrades(TempFolderCase):
         self.assertEqual((student["name"], student["grad_date"], student["notes"]),
                          ("Made-up Ana", "2028", "keep me"))
         self.assertEqual(db.list_meetings(student["id"])[0]["ai_summary"], "summary text")
-        # A subject the tutor added is kept, after the new starting ones.
-        self.assertEqual(db.subject_names(), [*dbm.DEFAULT_SUBJECTS, "Only Subject"])
+        # A subject the tutor added is kept, and nothing is added to the list.
+        self.assertEqual(db.subject_names(), ["Only Subject"])
 
-    def test_old_starting_subjects_are_cleared_unless_a_student_takes_them(self):
-        """Catches: the 16 old subjects staying on the list after the upgrade, or a
-        student losing a subject they are down for."""
+    def test_upgrade_leaves_the_subject_list_alone(self):
+        """Catches: an upgrade deleting, adding or reordering subjects, or a student losing
+        a subject they are down for."""
         folder = self.make_old_folder(V5_TABLES, """
             INSERT INTO students (name, created_at) VALUES ('Ana', 'x');
             INSERT INTO subjects (name, position) VALUES
-                ('SAT Math', 1), ('Geometry', 2), ('My Own', 3), ('sat', 4);
+                ('Subject B', 1), ('Subject A', 2), ('My Own', 3);
             INSERT INTO student_subjects VALUES (1, 1);
         """)
         db = self.open_db(folder)
-        self.assertEqual(db.subject_names(), ["ACT", "sat", "Success Skills",
-                                              "Leadership Development", "SAT Math", "My Own"])
-        self.assertEqual(db.get_student_subjects(1), ["SAT Math"])
+        self.assertEqual(db.subject_names(), ["Subject B", "Subject A", "My Own"])
+        self.assertEqual(db.get_student_subjects(1), ["Subject B"])
 
     def test_parent_details_become_a_contact_once(self):
         """Catches: existing parents' names, emails or phones vanishing from the app,
@@ -253,12 +252,12 @@ class Upgrades(TempFolderCase):
                 old = db.get_student(1)
                 self.assertEqual((old["school"], old["parent_name"]), ("North High", "Pat"))
                 db.set_student_contacts(1, [])
-                geometry = db.add_subject("Geometry")   # re-added by the tutor: stays
+                made_up = db.add_subject("Made-up Subject")   # added by the tutor: stays
                 db.close()
                 again = self.open_db(folder)
                 self.assertEqual(again.list_contacts(1), [])
                 self.assertEqual(len(again.list_contacts(2)), 1)
-                self.assertIn(geometry, [r["id"] for r in again.list_subjects()])
+                self.assertIn(made_up, [r["id"] for r in again.list_subjects()])
 
     def test_old_grade_field_becomes_a_graduation_year(self):
         """Catches: the one-time grade -> graduation year conversion being skipped,
@@ -282,7 +281,7 @@ class Upgrades(TempFolderCase):
         up with no setting at all."""
         folder = self.make_old_folder(EARLIEST_TABLES, """
             INSERT INTO students (name, created_at) VALUES ('Ana', 'x');
-            INSERT INTO problem_sets (name, created_at) VALUES ('SAT', 'x');
+            INSERT INTO problem_sets (name, created_at) VALUES ('Made-up Set', 'x');
             INSERT INTO problems (set_id, number) VALUES (1, 'Easy 1');
             INSERT INTO attempts (student_id, problem_id, attempted_at, correct)
                 VALUES (1, 1, '2026-01-01 10:00', 1);

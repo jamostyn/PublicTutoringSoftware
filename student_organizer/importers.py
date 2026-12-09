@@ -5,7 +5,7 @@ and creates a problem set for it. Then it tries to pull individual problems out
 of the file with ``parse_problem_file``.
 
 Understood formats:
-  * Outline CSV (the SAT tracking sheet): first column lists a SECTION in caps
+  * Outline CSV (an assignment tracking sheet): first column lists a SECTION in caps
     (MATH, READING), then topic names, each followed by assignments such as
     "Easy 1", "Medium 2", "Hard 3". Only the first column is read -- any score
     columns in the sheet are ignored, so no student results are imported.

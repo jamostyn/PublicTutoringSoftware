@@ -176,23 +176,12 @@ def _moment(table: str, alias: str = "") -> str:
     return f"to_utc({alias}{TIMES[table]}, {alias}utc_offset)"
 
 
-# Starting subject list for a brand-new data folder (editable in the app).
-DEFAULT_SUBJECTS = ["ACT", "SAT", "Success Skills", "Leadership Development"]
-
 # Starting tag list, added once to every data folder (new or upgraded).
 DEFAULT_TAGS = ["Before Software"]
 
 # The two editable name lists: kind -> (list table, link table, link column).
 LISTS = {"subject": ("subjects", "student_subjects", "subject_id"),
          "tag": ("tags", "student_tags", "tag_id")}
-
-# The starting list before version 6. Only used to clear unused ones out of
-# existing data folders, once.
-RETIRED_SUBJECTS = [
-    "SAT Math", "SAT Reading & Writing", "ACT Math", "ACT English", "ACT Reading",
-    "ACT Science", "PSAT", "Algebra", "Geometry", "Precalculus", "Calculus",
-    "Chemistry", "Physics", "Biology", "Essay Writing", "College Essays",
-]
 
 # Relationship given to contacts made from the old parent name/email/phone fields.
 PARENT = "Parent"
@@ -224,22 +213,16 @@ class Database:
         self.conn.create_function("to_utc", 2, to_utc)
         self.conn.create_function("local_offset", 1, local_offset)
         self.conn.execute("PRAGMA foreign_keys = ON")
-        had_subjects = self._has_table("subjects")
         had_contacts = self._has_table("contacts")
         had_tags = self._has_table("tags")
         self.conn.executescript(SCHEMA)
         self._migrate()
         self._fill_offsets()
-        if not had_subjects:
-            self.conn.executemany("INSERT OR IGNORE INTO subjects (name, position) VALUES (?, ?)",
-                                  [(n, i) for i, n in enumerate(DEFAULT_SUBJECTS, start=1)])
         if not had_tags:
             self.conn.executemany("INSERT OR IGNORE INTO tags (name, position) VALUES (?, ?)",
                                   [(n, i) for i, n in enumerate(DEFAULT_TAGS, start=1)])
         if not had_contacts:  # data folder from before version 6 (no-op on a new one)
             self._convert_parents()
-            if had_subjects:
-                self._replace_default_subjects()
         self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self.conn.commit()
 
@@ -332,18 +315,6 @@ class Database:
             "SELECT id, ?, COALESCE(parent_name, ''), COALESCE(parent_email, ''), "
             "COALESCE(parent_phone, '') FROM students WHERE COALESCE(parent_name, '') || "
             "COALESCE(parent_email, '') || COALESCE(parent_phone, '') != ''", (PARENT,))
-
-    def _replace_default_subjects(self) -> None:
-        """One-time upgrade: put the new starting subjects first and drop the old
-        ones nobody takes. Subjects in use, or added by the user, are kept."""
-        self.conn.executemany(
-            "DELETE FROM subjects WHERE name = ? "
-            "AND id NOT IN (SELECT subject_id FROM student_subjects)",
-            [(n,) for n in RETIRED_SUBJECTS])
-        self.conn.execute("UPDATE subjects SET position = position + ?", (len(DEFAULT_SUBJECTS),))
-        for i, name in enumerate(DEFAULT_SUBJECTS, start=1):
-            self.conn.execute("INSERT OR IGNORE INTO subjects (name) VALUES (?)", (name,))
-            self.conn.execute("UPDATE subjects SET position = ? WHERE name = ?", (i, name))
 
     def close(self) -> None:
         self.conn.close()

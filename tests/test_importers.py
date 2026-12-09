@@ -6,8 +6,8 @@ from tests.helpers import TempFolderCase, write_outline
 
 class OutlineSheet(TempFolderCase):
     def test_sections_topics_and_assignments(self):
-        """Catches: the SAT outline sheet being read into the wrong section or topic."""
-        rows, message = importers.parse_problem_file(write_outline(self.tmp / "sat.csv"))
+        """Catches: the outline sheet being read into the wrong section or topic."""
+        rows, message = importers.parse_problem_file(write_outline(self.tmp / "outline.csv"))
         self.assertEqual(
             [(r["section"], r["topic"], r["number"], r["difficulty"]) for r in rows],
             [("Math", "Linear Equations", "Easy 1", "Easy"),
@@ -20,7 +20,7 @@ class OutlineSheet(TempFolderCase):
     def test_score_columns_are_never_imported(self):
         """Catches: student results leaking out of the sheet into the library.
         Privacy rule: only the first column is read."""
-        rows, _ = importers.parse_problem_file(write_outline(self.tmp / "sat.csv"))
+        rows, _ = importers.parse_problem_file(write_outline(self.tmp / "outline.csv"))
         everything = " ".join(str(v) for r in rows for v in r.values())
         for score in ("91", "82", "73"):
             self.assertNotIn(score, everything)

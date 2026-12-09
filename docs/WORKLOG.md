@@ -34,7 +34,7 @@ test.
 Left for the sweep: none.
 
 ## 2026-12-07 — Simpler student form with associated contacts   [commit: the one that adds contacts.py]
-What: The subject list is now ACT, SAT, Success Skills, Leadership Development. The student form
+What: The starting subject list changed (since removed, 2026-12-09). The student form
 lost School, the three parent boxes and Notes, and gained an optional preferred name and a list of
 associated contacts, each with a relationship (or the student themself). Existing parent details
 are converted to contacts; no stored data is deleted except old starting subjects nobody takes.
@@ -191,3 +191,14 @@ Touched: `.gitignore`, `tests/test_agreements.py`, `README.md` (clone address), 
 `docs/ROADMAP.md`.
 New agreements: allowed file types in the repository → `tests/test_agreements.py::ProjectRules`.
 Left for the sweep: none.
+
+## 2026-12-09 — No built-in subjects   [commit: the one that removes DEFAULT_SUBJECTS]
+What: a new data folder starts with an empty subject list; the tutor adds their own. The
+upgrade step that swapped old built-in subjects for newer ones is gone, so an upgrade never
+touches the subject list. Test names, the README and docs no longer name real subjects or tests;
+tests use "Subject A", "Made-up Set" and the like. Existing data folders keep their subjects.
+Touched: `db.py`, `importers.py` (docstring), `tests/`, `README.md`, `CLAUDE.md`, `docs/`.
+New agreements: none.
+Proof: 2 planted bugs (a subject added to new folders; an upgrade clearing the list), 2 caught.
+Left for the sweep: a folder from before version 6 keeps the old built-in subjects nobody takes
+(the owner's folders are past that).

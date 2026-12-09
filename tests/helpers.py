@@ -66,7 +66,7 @@ def all_tables(conn: sqlite3.Connection) -> set[str]:
 
 
 def write_outline(path: Path) -> Path:
-    """A made-up SAT outline sheet with a score column that must never be imported."""
+    """A made-up outline sheet with a score column that must never be imported."""
     path.write_text(
         "MATH,Score\n"
         "Linear Equations,\n"

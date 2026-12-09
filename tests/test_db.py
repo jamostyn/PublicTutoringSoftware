@@ -15,16 +15,15 @@ class DataFolder(TempFolderCase):
         self.assertTrue((folder / "organizer.db").is_file())
         self.assertTrue((folder / "problem_files").is_dir())
 
-    def test_default_subjects_are_seeded_once_only(self):
-        """Catches: subjects the tutor deleted coming back every time the app opens."""
+    def test_a_new_data_folder_starts_with_no_subjects(self):
+        """Catches: a built-in subject list coming back (the tutor makes their own), or
+        subjects the tutor added not being kept."""
         folder = self.tmp / "data"
         first = dbm.Database(folder)
-        self.assertEqual(first.subject_names(),
-                         ["ACT", "SAT", "Success Skills", "Leadership Development"])
-        for row in first.list_subjects():
-            first.delete_subject(row["id"])
+        self.assertEqual(first.subject_names(), [])
+        first.add_subject("Made-up Subject")
         first.close()
-        self.assertEqual(self.open_db(folder).subject_names(), [])
+        self.assertEqual(self.open_db(folder).subject_names(), ["Made-up Subject"])
 
     def test_starting_tag_is_seeded_once_only(self):
         """Catches: no 'Before Software' tag to start with, or a deleted one coming back."""
@@ -127,13 +126,14 @@ class Students(TempFolderCase):
         """Catches: orphaned meetings, messages, attempts or plan items left behind
         (the links between tables being switched off)."""
         sid = self.db.add_student(name="Ana", active=1)
-        set_id = self.db.add_problem_set("SAT")
+        set_id = self.db.add_problem_set("Made-up Set")
         pid = self.db.add_problem(set_id, number="Easy 1")
         self.db.add_meeting(sid, meeting_at="2026-11-15 16:30")
         self.db.add_message(sid, sent_at="2026-11-15 17:00")
         self.db.add_attempt(sid, problem_id=pid, attempted_at="2026-11-15 16:30")
         self.db.add_plan_item(sid, pid, "Homework")
-        self.db.set_student_subjects(sid, ["SAT"])
+        self.db.add_subject("Subject A")
+        self.db.set_student_subjects(sid, ["Subject A"])
         self.db.set_student_contacts(sid, [{"relationship": "Mother", "name": "Pat"}])
         self.db.delete_student(sid)
         for table in ("meetings", "messages", "attempts", "plan_items", "student_subjects",
@@ -216,7 +216,7 @@ class Practice(TempFolderCase):
         super().setUp()
         self.db = self.open_db()
         self.sid = self.db.add_student(name="Ana", active=1)
-        self.set_id = self.db.add_problem_set("SAT")
+        self.set_id = self.db.add_problem_set("Made-up Set")
         self.db.add_problems_bulk(self.set_id, [
             {"section": "Math", "topic": "Algebra", "number": "Easy 1", "difficulty": "Easy"},
             {"section": "Math", "topic": "Algebra", "number": "Hard 1", "difficulty": None},
@@ -234,7 +234,7 @@ class Practice(TempFolderCase):
         """Catches: the library's 'Problems' column showing the wrong count."""
         self.db.add_problem_set("Empty set")
         counts = {s["name"]: s["problem_count"] for s in self.db.list_problem_sets()}
-        self.assertEqual(counts, {"SAT": 2, "Empty set": 0})
+        self.assertEqual(counts, {"Made-up Set": 2, "Empty set": 0})
 
     def test_latest_attempt_is_by_date_not_by_entry_order(self):
         """Catches: the checklist showing an older result because it was typed in last."""
@@ -287,7 +287,7 @@ class Planning(TempFolderCase):
         super().setUp()
         self.db = self.open_db()
         self.sid = self.db.add_student(name="Ana", active=1)
-        set_id = self.db.add_problem_set("SAT")
+        set_id = self.db.add_problem_set("Made-up Set")
         self.pids = [self.db.add_problem(set_id, topic="Algebra", number=f"Easy {n}")
                      for n in (1, 2, 3)]
 
@@ -362,46 +362,48 @@ class Subjects(TempFolderCase):
         super().setUp()
         self.db = self.open_db()
         self.sid = self.db.add_student(name="Ana", active=1)
+        for name in ("Subject A", "Subject B", "Subject C"):
+            self.db.add_subject(name)
 
     def test_duplicate_names_are_refused_whatever_the_capitals(self):
-        """Catches: 'sat' being added next to 'SAT'."""
+        """Catches: 'subject a' being added next to 'Subject A'."""
         with self.assertRaises(ValueError):
-            self.db.add_subject("sat")
+            self.db.add_subject("subject a")
         with self.assertRaises(ValueError):
             self.db.add_subject("   ")
 
     def test_renaming_updates_every_student(self):
         """Catches: a rename leaving students attached to the old name."""
-        self.db.set_student_subjects(self.sid, ["Success Skills", "SAT"])
-        skills = next(r["id"] for r in self.db.list_subjects() if r["name"] == "Success Skills")
+        self.db.set_student_subjects(self.sid, ["Subject B", "Subject A"])
+        skills = next(r["id"] for r in self.db.list_subjects() if r["name"] == "Subject B")
         self.db.rename_subject(skills, "Study Skills")
-        self.assertEqual(self.db.get_student_subjects(self.sid), ["SAT", "Study Skills"])
+        self.assertEqual(self.db.get_student_subjects(self.sid), ["Subject A", "Study Skills"])
         self.assertEqual([r["name"] for r in self.db.list_students(subject="Study Skills")],
                          ["Ana"])
         with self.assertRaises(ValueError):
-            self.db.rename_subject(skills, "SAT")
+            self.db.rename_subject(skills, "Subject A")
 
     def test_subject_filter(self):
         """Catches: the subject box under the search bar showing the wrong students."""
         ben = self.db.add_student(name="Ben", active=1)
-        self.db.set_student_subjects(self.sid, ["SAT"])
-        self.db.set_student_subjects(ben, ["Success Skills"])
-        self.assertEqual([r["name"] for r in self.db.list_students(subject="SAT")],
+        self.db.set_student_subjects(self.sid, ["Subject A"])
+        self.db.set_student_subjects(ben, ["Subject B"])
+        self.assertEqual([r["name"] for r in self.db.list_students(subject="Subject A")],
                          ["Ana"])
 
     def test_tags_are_kept_apart_from_subjects(self):
         """Catches: saving tags wiping a student's subjects (or the other way round), the
         tag filter showing the wrong students, or a deleted tag staying on a student."""
         ben = self.db.add_student(name="Ben", active=1)
-        self.db.set_student_subjects(self.sid, ["SAT"])
+        self.db.set_student_subjects(self.sid, ["Subject A"])
         self.db.set_student_tags(self.sid, ["Before Software"])
-        self.assertEqual(self.db.get_student_subjects(self.sid), ["SAT"])
+        self.assertEqual(self.db.get_student_subjects(self.sid), ["Subject A"])
         self.db.set_student_subjects(self.sid, [])
         self.assertEqual(self.db.get_student_tags(self.sid), ["Before Software"])
         self.assertEqual([r["name"] for r in self.db.list_students(tag="Before Software")],
                          ["Ana"])
-        self.db.set_student_subjects(ben, ["SAT"])
-        self.assertEqual(self.db.list_students(subject="SAT", tag="Before Software"), [])
+        self.db.set_student_subjects(ben, ["Subject A"])
+        self.assertEqual(self.db.list_students(subject="Subject A", tag="Before Software"), [])
         new = self.db.add_name("tag", "Made-up Tag")
         self.db.set_student_tags(ben, ["Made-up Tag", "Before Software"])
         self.assertEqual(self.db.get_student_tags(ben), ["Before Software", "Made-up Tag"])
@@ -415,23 +417,23 @@ class Subjects(TempFolderCase):
         self.assertEqual(self.db.get_student_tags(ben), ["Renamed Tag", "Before Software"])
         self.db.delete_name("tag", new)
         self.assertEqual(self.db.get_student_tags(ben), ["Before Software"])
-        self.assertEqual(self.db.subject_names()[:2], ["ACT", "SAT"])
+        self.assertEqual(self.db.subject_names(), ["Subject A", "Subject B", "Subject C"])
 
     def test_replacing_a_students_subjects(self):
         """Catches: unticked subjects staying on the student."""
-        self.db.set_student_subjects(self.sid, ["SAT", "Success Skills"])
-        self.db.set_student_subjects(self.sid, ["Success Skills"])
-        self.assertEqual(self.db.get_student_subjects(self.sid), ["Success Skills"])
+        self.db.set_student_subjects(self.sid, ["Subject A", "Subject B"])
+        self.db.set_student_subjects(self.sid, ["Subject B"])
+        self.assertEqual(self.db.get_student_subjects(self.sid), ["Subject B"])
         self.db.set_student_subjects(self.sid, [])
         self.assertEqual(self.db.get_student_subjects(self.sid), [])
 
     def test_deleting_a_subject_takes_it_off_students(self):
         """Catches: a deleted subject still listed on student profiles."""
-        self.db.set_student_subjects(self.sid, ["SAT", "Success Skills"])
-        skills = next(r for r in self.db.list_subjects() if r["name"] == "Success Skills")
+        self.db.set_student_subjects(self.sid, ["Subject A", "Subject B"])
+        skills = next(r for r in self.db.list_subjects() if r["name"] == "Subject B")
         self.assertEqual(skills["student_count"], 1)
         self.db.delete_subject(skills["id"])
-        self.assertEqual(self.db.get_student_subjects(self.sid), ["SAT"])
+        self.assertEqual(self.db.get_student_subjects(self.sid), ["Subject A"])
 
     def test_reordering(self):
         """Catches: Move up / Move down changing the wrong subject's place."""

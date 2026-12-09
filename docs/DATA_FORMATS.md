@@ -94,8 +94,7 @@ not shown.
 
 `Database.__init__` runs, in order: refuse newer data → backup → create any missing tables
 (`SCHEMA`) → `_migrate()` adds missing columns →
-`_fill_offsets()` → seed default subjects only
-if the `subjects` table did not exist before → seed `DEFAULT_TAGS` only if the `tags` table did
+`_fill_offsets()` → seed `DEFAULT_TAGS` only if the `tags` table did
 not exist before (so upgraded folders get "Before Software" once) → if the `contacts` table did not
 exist before, the version 6 conversion → stamp `user_version`.
 
@@ -106,9 +105,8 @@ The stored time itself is not changed.
 The version 6 conversion runs once per data folder:
 - a student's old parent name / email / phone become one contact with the
   relationship "Parent" (the old columns are left as they were);
-- `DEFAULT_SUBJECTS` go to the top of the subject list, and the old starting
-  subjects (`RETIRED_SUBJECTS`) are removed **unless a student takes them**.
-  Subjects the user added are kept.
+- the subject list is left as it is (before 2026-12-09 this step also swapped in a
+  built-in starting list; there is no built-in list any more).
 
 It checks for the table rather than `user_version` because a copy of the
 app from before 2026-12-07 stamps the version back down, which would make the conversion run twice.

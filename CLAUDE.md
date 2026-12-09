@@ -1,7 +1,7 @@
 # Student Organizer: notes for Claude
 
 A Tkinter + SQLite desktop app (standard library only) that a tutor uses to track students:
-meetings with AI summaries, messages to parents, SAT practice assignments, planning, and subjects.
+meetings with AI summaries, messages to parents, practice assignments, planning, and subjects.
 It runs on Windows and macOS. See README.md for features and how to run it.
 
 ## Rules from the owner

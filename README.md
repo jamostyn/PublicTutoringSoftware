@@ -4,7 +4,7 @@ A desktop app for Windows and macOS for keeping track of tutoring clients:
 
 1. **Meetings**: when you met, how long, the focus, and the AI summary (paste it in).
 2. **Parent messages**: what you sent, to whom, how (email/text/call) and when.
-3. **Practice assignments**: a checklist of SAT assignments per student, showing when each
+3. **Practice assignments**: a checklist of assignments per student, showing when each
    was done, whether it was homework or in session, and how they did.
 
 It's pure Python with no extra packages to install (it uses Tkinter and SQLite, which come with Python).
@@ -152,7 +152,7 @@ Control-click.
   middle-school grades, or Graduated) and shows it next to the box as you type, in the student
   list, under their name, and on the Overview tab. It updates by itself each school year
   (school years run July 1 to June 30).
-- **Subjects**: the list starts as ACT, SAT, Success Skills and Leadership Development. Tick every subject you tutor the student in on their New/Edit form. Click
+- **Subjects**: the list starts empty; add the subjects you tutor. Tick every subject you tutor the student in on their New/Edit form. Click
   *Edit list…* there (or use **Student → Edit subject list…**) to add, rename, reorder or
   delete subjects. Renaming a subject updates every student who has it. The box under the
   search bar shows only the students in one subject.
@@ -166,7 +166,7 @@ Control-click.
 - **Practice tab**: a checklist of every assignment for the selected student, grouped
   Section → Topic → assignment (Easy 1, Medium 2…). Each topic and section shows "x/y done"
   and the average score.
-  - First time: click *Problem library…* → *Upload problem file…* and choose your SAT
+  - First time: click *Problem library…* → *Upload problem file…* and choose your
     assignment sheet (CSV). Only the first column is read. Any score columns in the sheet are
     ignored.
   - Double-click an assignment (or select it and click *+ Log completion*) to record:
@@ -201,7 +201,7 @@ Control-click.
 
 `student_organizer/importers.py` handles reading uploaded files into problems. Right now it reads:
 
-- **Outline CSV** (the SAT tracking sheet). The first column has a section in caps (`MATH`,
+- **Outline CSV** (an assignment tracking sheet). The first column has a section in caps (`MATH`,
   `READING`), then topic names, each followed by `Easy 1`, `Medium 2`, `Hard 3`, etc.
 - **CSV** with a header row. It recognises columns such as `Number`/`#`, `Question`/`Prompt`,
   `Answer`/`Solution`, `Topic`/`Skill`, `Difficulty`/`Level`.

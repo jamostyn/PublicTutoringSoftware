@@ -44,7 +44,8 @@ class HiddenApp(unittest.TestCase):
 
         cls.sid = db.add_student(name="Made-up Ana", preferred_name="Annie",
                                  grad_date="2028", active=1)
-        db.set_student_subjects(cls.sid, ["SAT"])
+        db.add_subject("Subject A")
+        db.set_student_subjects(cls.sid, ["Subject A"])
         db.set_student_contacts(cls.sid, [
             {"relationship": SELF, "email": "ana@example.com"},
             {"relationship": "Mother", "name": "Pat", "email": "pat@example.com"}])
@@ -54,8 +55,8 @@ class HiddenApp(unittest.TestCase):
                        channel="Email", subject="Update", body="made-up message")
 
         from student_organizer import importers
-        rows, _ = importers.parse_problem_file(write_outline(cls.tmp / "sat.csv"))
-        cls.set_id = db.add_problem_set("SAT")
+        rows, _ = importers.parse_problem_file(write_outline(cls.tmp / "outline.csv"))
+        cls.set_id = db.add_problem_set("Made-up Set")
         db.add_problems_bulk(cls.set_id, rows)
         cls.pids = [p["id"] for p in db.list_problems(cls.set_id)]
         p1, p2, p3, p4, _p5 = cls.pids
@@ -119,7 +120,7 @@ class HiddenApp(unittest.TestCase):
         self.assertEqual(tree.item(str(self.sid), "values")[0], "Made-up Ana (Annie)")
         self.assertEqual(tree.item(str(self.sid), "values")[2], "2026-11-15")
         self.assertEqual(self.app.header.cget("text"), "Made-up Ana (Annie)")
-        self.assertIn("SAT", self.app.subheader.cget("text"))
+        self.assertIn("Subject A", self.app.subheader.cget("text"))
 
     def test_overview_numbers(self):
         """Catches: the Overview tab showing the wrong totals (90 minutes is 1.5

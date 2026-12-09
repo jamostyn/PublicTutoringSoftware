@@ -9,7 +9,6 @@ it has not been guessed.
 | Backups kept | 15 | `db.MAX_BACKUPS` | Why: not recorded |
 | "Needs work" line | below 80% | `app._load_practice` (filter, and row colour), the filter's label `Needs work (<80%)` in `app._build_practice_tab`, and `README.md` | Why: not recorded. **Four copies**; a test checks the two code copies agree at exactly 80% |
 | School year boundary | July 1 | `school.school_year_end`, `school._grad_end` (June 30 for a year-only date) | Stated in `school.py`: school years run July 1 – June 30 |
-| Default subject list | ACT, SAT, Success Skills, Leadership Development | `db.DEFAULT_SUBJECTS` | The four the owner tutors (2026-12-07). Starting list only; the user edits it in the app |
 | Default tag list | Before Software | `db.DEFAULT_TAGS` | Asked for by the owner (2026-12-09). Added once to every data folder; the user edits it in the app |
 | Problem-set subject choices | the subject list | `practice.set_fields` | Suggestions only; any text is accepted |
 | Contact relationships | 9 choices | `contacts.RELATIONSHIPS` | Suggestions only; any text is accepted. "Student themself" is special: no name needed |
@@ -17,7 +16,7 @@ it has not been guessed.
 | Default meeting length | 60 minutes | `app._add_meeting` | Why: not recorded |
 | Default meeting start time | 5:00 PM today | `config.MEETING_TIME`; changed in Settings (`settings.json`) | The owner's meetings are almost always after 5 PM (2026-12-09) |
 | Outline detection | 3+ assignment cells | `importers.parse_outline_csv` | Why: not recorded |
-| Section detection | ALL CAPS, at most 3 words | `importers._is_section` | Matches the owner's SAT sheet (`MATH`, `READING`) |
+| Section detection | ALL CAPS, at most 3 words | `importers._is_section` | Matches the owner's tracking sheet (`MATH`, `READING`) |
 | Mac font size shift | +3 points | `compat.ui_font` | Stated in `compat.py`: macOS draws the same size smaller; its normal UI text is 13 pt |
 | Text colours | `#111111` on `#ffffff` / `#f7f7f7` | `compat.TEXT_FG`, `TEXT_BG`, `TEXT_BG_READONLY` | Stated in `compat.py`: keeps text readable in macOS dark mode |
 | Main window size | 1200×760, minimum 900×560 | `app.App.__init__` | Why: not recorded |
