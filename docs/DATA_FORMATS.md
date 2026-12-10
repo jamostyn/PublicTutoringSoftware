@@ -45,7 +45,7 @@ A missing or unreadable file is treated as a first run.
 ## Database tables
 
 Defined in `SCHEMA` in `db.py`. `PRAGMA user_version` is set to
-`SCHEMA_VERSION` (currently 11) on every open. If the file's number is higher
+`SCHEMA_VERSION` (currently 12) on every open. If the file's number is higher
 than the app's, the app refuses to open it (`db.NewerData`) before touching anything.
 Copies of the app from before 2026-12-07 don't check.
 
@@ -65,6 +65,7 @@ relies on `PRAGMA foreign_keys = ON` being set at connect time.
 | `student_subjects` | "this student takes this subject" | — |
 | `tags` | a tag on the editable list (since version 8) | `name` unique ignoring capitals; `position` = list order |
 | `student_tags` | "this student has this tag" | — |
+| `todos` | a to-do the tutor added by hand (since version 12; automatic to-dos are worked out each time, never stored) | `student_id` (empty if not about one student; deleted with the student); `text`; `created_at`; `done_at` (when ticked off, empty while still to do) |
 | `updates` | an update written to a student's contacts (since version 10) | `created_at` (a time, with `utc_offset`); `body` (the finished email); `recipients` (`; `-separated); `meeting_ids` (comma-separated session ids in the PDF); `pdf_file` (relative to the data folder). The newest one decides which sessions start ticked next time |
 | `plan_items` | an assignment queued in Up next | `kind` ('Session' or 'Homework'), `position`, `done_attempt_id` (empty = still open) |
 

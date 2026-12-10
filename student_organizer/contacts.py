@@ -58,6 +58,26 @@ def recipients(contacts, student_name: str) -> list[str]:
     return out
 
 
+# Every student should have at least one of each, reachable (an email or phone). The
+# relationship is typed freely, so these are words to look for in it ("Stepmother",
+# "School counselor" count).
+REQUIRED_CONTACTS = (("a parent contact", ("parent", "mother", "father", "guardian", "mom", "dad")),
+                     ("a counselor contact", ("counselor", "counsellor")))
+
+
+def missing_contacts(contacts) -> list[str]:
+    """What the student's contacts lack, e.g. ['a counselor contact']; [] if nothing."""
+    reachable = [(c["relationship"] or "").lower() for c in contacts
+                 if (c["email"] or "").strip() or (c["phone"] or "").strip()]
+    return [label for label, words in REQUIRED_CONTACTS
+            if not any(w in rel for rel in reachable for w in words)]
+
+
+def describe_missing(missing: list[str]) -> str:
+    """'a parent contact and a counselor contact' (for sentences)."""
+    return " and ".join(missing)
+
+
 ADDRESS_SEPARATOR = "; "      # what Outlook puts between addresses in its To box
 
 

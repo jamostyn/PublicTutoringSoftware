@@ -307,3 +307,19 @@ Proof: 11 planted bugs; 10 caught at first, the missed one (Sessions tab not sho
 subject) now caught by `test_sessions_tab_flags_upcoming_and_missing_summaries`.
 Left for the sweep: renaming a subject to a spelling that differs only in capitals from an old
 session's deleted subject would merge them; not worth guarding.
+
+## 2026-12-10 — Missing-contact flag and a To-do tab   [commit: the one that adds todo_tab.py]
+What: students without a reachable parent and counselor contact get ⚠ in the student list and
+"⚠ Missing …" in their header (`contacts.missing_contacts`, matched by words in the typed
+relationship). New To-do tab (`todo_tab.py`, fifth tab, `App.TODO_TAB`) lists, for all students,
+hand-added to-dos (new `todos` table, schema version 12) and automatic ones worked out each time
+(`todos.py`): update due (no parent message for 14 days, active students only), missing
+contacts, overdue AI summaries. Double-click goes there: Parent Messages tab, the student form,
+or the session. The tab title shows the count; it reloads after every change and when shown.
+Touched: `contacts.py`, `db.py`, `app.py`, new `todos.py` / `todo_tab.py`, tests
+(`test_todos.py`, `test_app_hidden.py`, `test_upgrades.py` V12), `README.md`, `CLAUDE.md`, `docs/`.
+New agreements: the tab order vs `tabs.select(n)` / `TODO_TAB` → `test_tab_order`.
+Proof: 16 planted bugs; 15 ran and all were caught (the 16th matched two places and was skipped).
+Left for the sweep: automatic to-dos can't be snoozed or dismissed (they go only when done);
+`todos.automatic` reads each student's sessions one query at a time (fine for a tutor's
+student count); the 14 days counts any logged message, whatever its channel.
