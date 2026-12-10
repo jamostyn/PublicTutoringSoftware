@@ -7,12 +7,14 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__, config, in_use, richtext, sessions, times, updates
+from . import __version__, config, in_use, richtext, sessions, times, todos, updates
 from .compat import (ACCENT, FILE_MANAGER, IS_MAC, IS_WIN, MOD_KEY, MOD_LABEL, MUTED,
                      RIGHT_CLICK_EVENTS, TEXT_FG, enable_dpi_awareness, open_path,
                      refresh_timezone, resource_path, set_window_icon, ui_font)
-from .contacts import as_dicts, contacts_field, describe_contact, recipients
+from .contacts import (as_dicts, contacts_field, describe_contact, describe_missing,
+                       missing_contacts, recipients)
 from .email_templates import TemplatesDialog
+from .todo_tab import TodoTab
 from .email_update import UpdateWindow
 from .datepicker import DateTimeField
 from .db import Database, NewerData
@@ -245,7 +247,7 @@ class App(tk.Tk):
         ttk.Checkbutton(left, text="Show inactive students", variable=self.show_inactive,
                         command=self._load_students).pack(anchor="w", pady=(0, 4))
         self.students = Table(left, [("name", "Name", 135), ("year", "Year", 75),
-                                     ("last", "Last session", 95)],
+                                     ("last", "Last session", 95), ("flag", "⚠", 28)],
                               height=20, stretch_col="name")
         self.students.pack(fill="both", expand=True)
         self.students.bind_select(self._on_student_select)
@@ -271,6 +273,7 @@ class App(tk.Tk):
         self._build_meetings_tab()
         self._build_messages_tab()
         self._build_practice_tab()
+        self._build_todo_tab()
         paned.add(right, weight=1)
 
     def _build_overview_tab(self):
@@ -364,6 +367,47 @@ class App(tk.Tk):
             "subject", ("Log message", self._add_message), self._edit_message,
             self._delete_message, "Message")
         self.messages.bind_select(self._preview_message)
+
+    TODO_TAB = 4      # tabs are switched by position: Overview, Sessions, Messages, Practice, To-do
+
+    def _build_todo_tab(self):
+        self.todo_tab = TodoTab(
+            self.tabs, db_of=lambda: self.db,
+            load_todos=lambda done: todos.everything(self.db, done, name_of=_display_name),
+            students=lambda: [(s["id"], _display_name(s)) for s in self.db.list_students()],
+            current_student=lambda: self.student_id, on_open=self._open_todo,
+            on_change=lambda n: self.tabs.tab(self.todo_tab, text=f"To-do ({n})" if n else "To-do"))
+        self.tabs.add(self.todo_tab, text="To-do")
+        self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.tabs.index("current") ==
+                       self.TODO_TAB and self.todo_tab.reload(), add="+")
+
+    def _show_student(self, sid: int) -> None:
+        """Select a student, clearing the list's filters if they hide them."""
+        if not self.students.tree.exists(str(sid)):
+            self.search_var.set("")
+            self.subject_filter.set("All subjects")
+            self.tag_filter.set(ALL_TAGS)
+            if not self.db.get_student(sid)["active"]:
+                self.show_inactive.set(True)
+        self.student_id = sid
+        self._load_students()
+
+    def _open_todo(self, todo) -> None:
+        """Go where a to-do can be done."""
+        if todo.student_id is None:
+            return
+        self._show_student(todo.student_id)
+        if todo.go == todos.GO_MESSAGES:
+            self.tabs.select(2)
+        elif todo.go == todos.GO_SESSION:
+            self.tabs.select(1)
+            self.meetings.select(todo.item_id)
+            self._preview_meeting()
+        elif todo.go == todos.GO_STUDENT:
+            self.tabs.select(0)
+            self._edit_student()
+        else:
+            self.tabs.select(0)
 
     def _build_practice_tab(self):
         tab = ttk.Frame(self.tabs, padding=12)
@@ -576,6 +620,7 @@ class App(tk.Tk):
         self.student_id = None
         self._show_status()
         self._load_students()
+        self.todo_tab.reload()
         return True
 
     def _open_folder(self):
@@ -598,9 +643,12 @@ class App(tk.Tk):
         rows = self.db.list_students(self.show_inactive.get(), self.search_var.get().strip(),
                                      chosen["subject"], chosen["tag"])
         last = self.db.last_meetings()
+        contacts = self.db.contacts_by_student()
         self.students.load([(r["id"], (_display_name(r) + ("" if r["active"] else "  (inactive)"),
                                        year_label(r["grad_date"], short=True),
-                                       (last.get(r["id"]) or "")[:10]))
+                                       (last.get(r["id"]) or "")[:10],
+                                       # ⚠: missing a parent or counselor contact
+                                       "⚠" if missing_contacts(contacts.get(r["id"], [])) else ""))
                             for r in rows])
         if self.student_id is not None and self.students.tree.exists(str(self.student_id)):
             self.students.select(self.student_id)
@@ -718,6 +766,9 @@ class App(tk.Tk):
                 ", ".join(self.db.get_student_subjects(self.student_id)),
                 ", ".join(self.db.get_student_tags(self.student_id)),
                 "" if s["active"] else "inactive"]
+        missing = missing_contacts(self.db.list_contacts(self.student_id))
+        if missing:
+            bits.append(f"⚠ Missing {describe_missing(missing)}")
         self.subheader.configure(text="  ·  ".join(b for b in bits if b))
         self._refresh_overview(s)
         self._load_meetings()
@@ -776,6 +827,7 @@ class App(tk.Tk):
         """Refresh everything that might show counts or dates after an edit."""
         self._refresh_overview()
         self._load_students()
+        self.todo_tab.reload()
 
     # -- meetings ---------------------------------------------------------
     def _load_meetings(self):

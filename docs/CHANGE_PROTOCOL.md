@@ -15,7 +15,7 @@ entry.
 3. Bump `SCHEMA_VERSION` in `db.py`.
 4. If a window should save it: the matching `*_FIELDS` tuple in `db.py`.
 5. `docs/DATA_FORMATS.md`.
-6. Tests: **do not edit** `V5_TABLES` to `V11_TABLES` in
+6. Tests: **do not edit** `V5_TABLES` to `V12_TABLES` in
    `tests/test_upgrades.py`; they stand for data folders that already exist.
    Add a frozen copy of the new version, and point
    `test_schema_version_is_bumped_when_the_tables_change` at it.

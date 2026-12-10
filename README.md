@@ -9,6 +9,8 @@ A desktop app for Windows and macOS for keeping track of tutoring clients:
    sessions' AI summaries in one PDF.
 3. **Practice assignments**: a checklist of assignments per student, showing when each
    was done, whether it was homework or in session, and how they did.
+4. **To-do list**: your own to-dos plus automatic ones (an update due, a missing contact,
+   an overdue AI summary) for all students in one place.
 
 It's pure Python with no extra packages to install (it uses Tkinter and SQLite, which come with Python).
 
@@ -151,7 +153,18 @@ Control-click.
 - **Associated contacts**: click *Add contact…* on the student form, as many times as you need.
   Choose the relationship (*Mother*, *Guardian*, …), type your own, or choose *Student themself*
   for the student's own email or phone. Contacts show on the Overview tab, and the search box
-  finds students by a contact's name.
+  finds students by a contact's name. Every student should have a **parent** contact and a
+  **counselor** contact, each with an email or phone; until they do, the student list shows ⚠
+  next to them and their header says what's missing. (Any relationship containing *parent*,
+  *mother*, *father*, *guardian*, *mom* or *dad* counts as a parent; *counselor* or *counsellor*
+  as a counselor, so "Stepmother" and "School counselor" work.)
+- **To-do** tab: everything that needs doing, for all students. Automatic to-dos appear by
+  themselves for active students and go away once done: *Send an update* when no parent message
+  has been logged for two weeks (double-click it to go to that student's Parent Messages tab),
+  *Add a … contact* (opens the student's form), and *Add the AI summary* for sessions flagged
+  *Needs AI summary* (opens that session). *+ Add to-do* adds your own, optionally about a
+  student (the selected one is filled in); *Done* ticks it off, *Show done* shows ticked ones
+  again. The tab's title shows how many are left, e.g. *To-do (3)*.
 - **Graduation date**: enter it on the student form as `2028`, `June 2028`, `6/2028` or
   `6/10/2028`. The app works out their year in school (Freshman, Sophomore, Junior, Senior,
   middle-school grades, or Graduated) and shows it next to the box as you type, in the student

@@ -39,6 +39,8 @@ app.py ──► practice.py ──► importers.py, db.py, times.py, datepicker
 | `pdf.py` | Writing a PDF file (built-in fonts, pages, links, bookmarks) | standard library only | no |
 | `notes_pdf.py` | Laying out the session-notes PDF: contents page, one section per session | `pdf`, `richtext`, `times` | no |
 | `email_templates.py` | Update email templates: their slots, filling them in, and the templates window | `times`, `widgets` | yes |
+| `todos.py` | The to-do list's contents: automatic to-dos worked out from the data (update due, missing contacts, overdue summaries) and the hand-added ones | `contacts`, `sessions`, `times` | no |
+| `todo_tab.py` | The To-do tab: the list, opening a to-do, adding/editing/ticking off your own | `todos`, `widgets` | yes |
 | `email_update.py` | The Write update window: choosing sessions and contacts, writing the email and PDF | `compat`, `contacts`, `email_templates`, `notes_pdf`, `sessions`, `widgets` | yes |
 | `importers.py` | Turning an uploaded file into a list of problems | standard library only | no |
 | `db.py` | All storage: tables, upgrades, backups, every query. Converts times to the computer's current zone as they are read | `times`, `school` (upgrade only) | no |
