@@ -8,9 +8,10 @@ import unittest
 from unittest import mock
 
 from student_organizer import update_button, updates
-from tests.helpers import TempFolderCase
+from tests.helpers import TempFolderCase, needs_real_machine, new_tk_root
 
 
+@needs_real_machine
 class DevCopy(TempFolderCase):
     """self.github stands in for GitHub; self.copy is a computer's clone of it."""
 
@@ -115,20 +116,19 @@ class DevCopy(TempFolderCase):
 
 class Button(unittest.TestCase):
     def setUp(self):
-        try:
-            self.root = tk.Tk()
-        except tk.TclError as exc:
-            self.skipTest(f"Tk is not usable here: {exc}")
+        self.root = new_tk_root()
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
         self.restart = mock.Mock()
-        self.button = update_button.UpdateButton(self.root, self.restart)
+        self.backend = mock.Mock(check=mock.Mock(return_value=["Add a thing"]),
+                                 apply=mock.Mock(return_value=None), AUTOMATIC=False)
+        self.busy = mock.Mock()
+        self.button = update_button.UpdateButton(self.root, self.restart, self.backend, self.busy)
         self.later = []                        # what the button asked to be run later
         self.button.after = lambda ms, what: self.later.append(what)
         self.box = mock.Mock()
         for target, name, new in ((update_button, "messagebox", self.box),
-                                  (updates, "check", mock.Mock(return_value=["Add a thing"])),
-                                  (updates, "apply", mock.Mock(return_value=None))):
+                                  ):
             patch = mock.patch.object(target, name, new)
             patch.start()
             self.addCleanup(patch.stop)
@@ -147,7 +147,7 @@ class Button(unittest.TestCase):
 
     def test_up_to_date(self):
         """Catches: no answer, or an offer to restart, when there is nothing new."""
-        updates.check.return_value = []
+        self.backend.check.return_value = []
         self.click()
         self.assertIn("newest", self.box.showinfo.call_args.args[1])
         self.assertEqual(self.button.cget("text"), update_button.CHECK)
@@ -158,22 +158,22 @@ class Button(unittest.TestCase):
         self.box.askyesno.return_value = False
         self.click()
         self.assertIn("Add a thing", self.box.askyesno.call_args.args[1])
-        updates.apply.assert_not_called()
+        self.backend.apply.assert_not_called()
         self.assertEqual(self.button.cget("text"), update_button.RESTART)
         self.box.askyesno.return_value = True
         self.click()
-        updates.apply.assert_called_once_with()
+        self.backend.apply.assert_called_once_with()
         self.restart.assert_called_once_with()
 
     def test_a_failed_update_does_not_restart_and_looks_again(self):
         """Catches: restarting after a failure, or offering the same broken update forever."""
         self.box.askyesno.return_value = True
-        updates.apply.side_effect = updates.UpdateError("put back")
+        self.backend.apply.side_effect = updates.UpdateError("put back")
         self.click()
         self.restart.assert_not_called()
         self.assertEqual(self.box.showwarning.call_args.args[1], "put back")
         self.click()
-        self.assertEqual(updates.check.call_count, 2)
+        self.assertEqual(self.backend.check.call_count, 2)
 
     def test_restart_waits_for_an_open_form(self):
         """Catches: a form opened during the update being thrown away by the restart."""
@@ -188,13 +188,39 @@ class Button(unittest.TestCase):
         self.finish()
         self.restart.assert_called_once_with()
 
+    def test_a_problem_in_the_automatic_check_says_nothing(self):
+        """Catches: a start-up check with no internet popping up a warning, or a daily check
+        offering an update again after the user said not now."""
+        self.backend.AUTOMATIC = True
+        self.backend.due.return_value = True
+        self.backend.check.side_effect = updates.UpdateError("offline")
+        self.button.auto_check()
+        self.finish()
+        self.box.showwarning.assert_not_called()
+        self.backend.check.side_effect = None
+        self.box.askyesno.return_value = False
+        self.button.auto_check()
+        self.finish()
+        self.assertIn("Add a thing", self.box.askyesno.call_args.args[1])
+        self.backend.due.return_value = False
+        self.backend.check.reset_mock()
+        self.button.auto_check()
+        self.backend.check.assert_not_called()
+
+    def test_an_unexpected_error_shows_plain_words_not_a_traceback(self):
+        """Catches: Python's own error text reaching a tutor."""
+        self.box.askyesno.return_value = True
+        self.backend.apply.side_effect = KeyError("secret detail")
+        self.click()
+        self.assertNotIn("secret", self.box.showwarning.call_args.args[1])
+
     def test_clicking_twice_checks_once(self):
         """Catches: Help > Check for updates starting a second check while one is running."""
         self.box.askyesno.return_value = False
         self.button.clicked()
         self.button.clicked()
         self.finish()
-        updates.check.assert_called_once_with()
+        self.backend.check.assert_called_once_with()
 
 
 if __name__ == "__main__":

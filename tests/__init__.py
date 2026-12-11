@@ -15,6 +15,16 @@ import faulthandler
 import os
 import shutil
 import tempfile
+from pathlib import Path
+
+# Inside the workspace (the project sits in <workspace>/projects/<name>) every temporary file of
+# a test run goes to <workspace>/.scratch/tutoring-tests/ (workspace rule, 2026-12-11), never the
+# system temp folder. Anywhere else (GitHub's test machines, a plain copy) the system temp is used.
+_WORKSPACE = Path(__file__).resolve().parent.parent.parent.parent
+if (_WORKSPACE / "LOCK.md").is_file():
+    _SCRATCH = _WORKSPACE / ".scratch" / "tutoring-tests"
+    _SCRATCH.mkdir(parents=True, exist_ok=True)
+    tempfile.tempdir = str(_SCRATCH)
 
 _FAKE_HOME = tempfile.mkdtemp(prefix="student-organizer-tests-")
 atexit.register(shutil.rmtree, _FAKE_HOME, ignore_errors=True)

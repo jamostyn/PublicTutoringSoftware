@@ -185,13 +185,23 @@ class ProjectRules(unittest.TestCase):
         except (OSError, subprocess.CalledProcessError):
             self.skipTest("not a git checkout")
         allowed = {".py", ".pyw", ".md", ".yml", ".sh", ".command", ".ps1", ".png", ".ico",
-                   ".icns", ".gitignore", ".gitattributes"}
+                   ".icns", ".gitignore", ".gitattributes", "requirements-build.txt"}
         for name in out:
             path = Path(name)
             if path.parts[:2] == ("assets", "timezones"):
                 continue  # the bundled zone rules (see test TimeZones)
             with self.subTest(file=name):
-                self.assertIn(path.suffix or path.name, allowed)
+                self.assertTrue(path.suffix in allowed or path.name in allowed, name)
+
+    def test_temp_files_go_to_the_workspace_scratch_folder(self):
+        """Catches: test temp files landing in the system temp folder again (workspace rule,
+        2026-12-11). Only checked inside the workspace; GitHub's machines use their own temp."""
+        workspace = PROJECT_ROOT.parent.parent
+        if not (workspace / "LOCK.md").is_file():
+            self.skipTest("not inside the workspace")
+        import tempfile
+        self.assertEqual(Path(tempfile.gettempdir()).resolve(),
+                         (workspace / ".scratch" / "tutoring-tests").resolve())
 
     def test_settings_file_lives_in_the_app_settings_folder(self):
         """Catches: settings.json moving (the README tells the owner where it is),
@@ -230,7 +240,7 @@ class LaunchersAndBuilds(unittest.TestCase):
     def test_windows_shortcut_points_at_the_exe_the_build_makes(self):
         """Catches: renaming the Windows build without updating the shortcut script."""
         self.assertIn("--name StudentOrganizer", self.read("build_exe.ps1"))
-        self.assertIn("dist\\StudentOrganizer\\StudentOrganizer.exe",
+        self.assertIn("dist\\StudentOrganizer.exe",
                       self.read("install_shortcuts.ps1"))
         self.assertIn("Student Organizer.pyw", self.read("install_shortcuts.ps1"))
 

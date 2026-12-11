@@ -6,14 +6,12 @@ from unittest import mock
 
 from student_organizer import rich_box, richtext
 from student_organizer.richtext import plain, style_of
+from tests.helpers import new_tk_root
 
 
 class Box(unittest.TestCase):
     def setUp(self):
-        try:
-            self.root = tk.Tk()
-        except tk.TclError as exc:
-            self.skipTest(f"Tk is not usable here: {exc}")
+        self.root = new_tk_root()
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
         self.box = rich_box.RichText(self.root)

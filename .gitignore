@@ -23,3 +23,6 @@ settings.json
 *.docx
 .venv/
 .DS_Store
+# Workspace-only: private words the public-repository check refuses. Never published.
+private-words.local.txt
+.venv-build/

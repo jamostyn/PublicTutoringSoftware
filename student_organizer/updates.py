@@ -2,7 +2,8 @@
 
 Updates are whatever is on the main branch on GitHub. Only a plain move forward to it
 is ever made, so work in progress in this folder is never overwritten. Packaged apps
-have no ``.git`` folder and don't update themselves.
+update from published releases instead (``release_update.py``); ``current()`` picks which.
+Both offer the same functions: check(), apply(), start_again(), describe().
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .compat import NO_CONSOLE
+from .compat import IS_FROZEN, NO_CONSOLE
 
 ROOT = Path(__file__).resolve().parent.parent
 BRANCH = "main"
@@ -99,3 +100,17 @@ def start_again(root: Path = ROOT) -> subprocess.Popen:
     """Start a second copy of the app, which outlives this one."""
     return subprocess.Popen([sys.executable, str(root / "run.py")], cwd=root,
                             stdin=subprocess.DEVNULL, start_new_session=True, **NO_CONSOLE)
+
+
+describe = describe_copy
+
+
+def current():
+    """The updater that fits this copy of the program, or None (running from source with no
+    ``.git``, which has nothing to follow)."""
+    if is_dev_copy():
+        return sys.modules[__name__]
+    if IS_FROZEN:
+        from . import release_update
+        return release_update
+    return None

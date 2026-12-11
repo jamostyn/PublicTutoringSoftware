@@ -9,6 +9,8 @@ A desktop app for Windows and macOS for keeping track of tutoring clients:
    sessions' AI summaries in one PDF.
 3. **Practice assignments**: a checklist of assignments per student, showing when each
    was done, whether it was homework or in session, and how they did.
+4. **To-do list**: your own to-dos plus automatic ones (an update due, a missing contact,
+   an overdue AI summary) for all students in one place.
 
 It's pure Python with no extra packages to install (it uses Tkinter and SQLite, which come with Python).
 
@@ -80,7 +82,29 @@ website alone is not enough.
 - If the app ever won't open, run `git pull` in the folder.
 - Help → About shows which version a computer has.
 
-Packaged apps (the `.exe` and `.app` below) have no update button; they are replaced whole.
+Packaged apps update themselves too, from published releases (see "Install the app" below).
+
+## Install the app (no Python needed)
+
+Each release on <https://github.com/jamostyn/PublicTutoringSoftware/releases> has two downloads:
+
+- **Mac (Apple chip, M1 or newer):** `StudentOrganizer-mac-arm64.zip`. Open the zip, drag
+  **Student Organizer** into **Applications**, and open it from there. Intel Macs are not supported.
+  **The first time**, macOS says it can't check the app, because it isn't signed (signing costs money).
+  Right-click the app, choose **Open**, then **Open** again. After that it opens normally.
+  If it still refuses: System Settings > Privacy & Security > scroll down > **Open Anyway**.
+- **Windows:** `StudentOrganizer-windows-x64.exe`. Save it somewhere you keep (for example
+  `Documents\Student Organizer`) and double-click it. Windows SmartScreen may say "unknown publisher"
+  (also because it isn't signed): click **More info**, then **Run anyway**.
+
+**How updates work.** When the app opens it looks (at most once a day) at the newest release on
+GitHub. If it is newer than the one you have, it lists what's new and asks. On OK it downloads the
+new version, checks that it arrived intact (size and SHA-256 checksum published with the release), tests
+it, then closes, swaps itself and opens again. The old version is kept next to it with `.previous`
+added to its name, and put back if the new one doesn't work (the app then tells you). **Check for
+updates** (bottom right, or Help) checks right away. With no internet it says so and carries on.
+Your data lives in the data folder you chose and is never touched by an update. The app must sit
+somewhere you can change (on a Mac: Applications, and opened from there, not from Downloads).
 
 ## Running it on Windows
 
@@ -98,13 +122,13 @@ powershell -ExecutionPolicy Bypass -File install_shortcuts.ps1
 After that, search "Student Organizer" in the Start menu. You can right-click the result to pin it to
 the taskbar.
 
-**Optional standalone .exe** (doesn't need Python to run; installs PyInstaller):
+**Build the standalone .exe yourself** (the releases above are built the same way by GitHub; installs PyInstaller into `.venv-build`):
 
 ```
 powershell -ExecutionPolicy Bypass -File build_exe.ps1
 ```
 
-This builds `dist\StudentOrganizer\StudentOrganizer.exe` and points the shortcuts at it.
+This builds the single file `dist\StudentOrganizer.exe`, checks it starts, and points the shortcuts at it.
 
 ## Running it on a Mac
 
@@ -151,7 +175,18 @@ Control-click.
 - **Associated contacts**: click *Add contact…* on the student form, as many times as you need.
   Choose the relationship (*Mother*, *Guardian*, …), type your own, or choose *Student themself*
   for the student's own email or phone. Contacts show on the Overview tab, and the search box
-  finds students by a contact's name.
+  finds students by a contact's name. Every student should have a **parent** contact and a
+  **counselor** contact, each with an email or phone; until they do, the student list shows ⚠
+  next to them and their header says what's missing. (Any relationship containing *parent*,
+  *mother*, *father*, *guardian*, *mom* or *dad* counts as a parent; *counselor* or *counsellor*
+  as a counselor, so "Stepmother" and "School counselor" work.)
+- **To-do** tab: everything that needs doing, for all students. Automatic to-dos appear by
+  themselves for active students and go away once done: *Send an update* when no parent message
+  has been logged for two weeks (double-click it to go to that student's Parent Messages tab),
+  *Add a … contact* (opens the student's form), and *Add the AI summary* for sessions flagged
+  *Needs AI summary* (opens that session). *+ Add to-do* adds your own, optionally about a
+  student (the selected one is filled in); *Done* ticks it off, *Show done* shows ticked ones
+  again. The tab's title shows how many are left, e.g. *To-do (3)*.
 - **Graduation date**: enter it on the student form as `2028`, `June 2028`, `6/2028` or
   `6/10/2028`. The app works out their year in school (Freshman, Sophomore, Junior, Senior,
   middle-school grades, or Graduated) and shows it next to the box as you type, in the student
@@ -239,8 +274,10 @@ run.py                      start the app on any system (python run.py)
 Student Organizer.pyw       Windows launcher (no console window)
 Student Organizer.command   Mac launcher (double-click in Finder)
 install_shortcuts.ps1       Windows: Start menu + Desktop shortcuts
-build_exe.ps1               Windows: optional standalone .exe
-build_mac.sh                Mac: builds Student Organizer.app
+build_exe.ps1               Windows: builds the standalone .exe (and the release files)
+build_mac.sh                Mac: builds Student Organizer.app (and the release zip)
+requirements-build.txt      the pinned build tools
+CHANGELOG.md                what changed in each release (shown in the app as What's new)
 assets/                     app.ico (Windows), app.icns + app.png (Mac)
                             regenerate with: python tools/make_icon.py
     timezones/              time zone rules, copied by tools/update_timezones.py
@@ -248,7 +285,10 @@ student_organizer/
     app.py                  main window
     db.py                   SQLite storage, schema, upgrades, backups
     practice.py             problem library + log-completion dialog
-    updates.py              fetches updates for a development copy
+    updates.py              updates for a development copy (git); picks the right updater
+    release_update.py       updates for the packaged app: find, download, check
+    release_install.py      swapping the new version in, backup and roll back
+    selftest.py             --self-test, the headless check of a built app
     update_button.py        the Check for updates button
     importers.py            problem-file parsers (extend here)
     school.py               graduation date -> year in school
@@ -263,5 +303,4 @@ student_organizer/
     config.py               remembers the data folder path
 tests/                      automatic checks: python3 -m unittest discover -s tests -t .
 docs/                       how the code is organised, data formats, known issues
-CLAUDE.md                   notes for continuing development with Claude Code
 ```

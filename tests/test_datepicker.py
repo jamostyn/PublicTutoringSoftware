@@ -7,6 +7,7 @@ from unittest import mock
 
 from student_organizer.datepicker import CalendarPopup, DateTimeField
 from student_organizer.times import format_time, normalize_time
+from tests.helpers import new_tk_root
 
 
 class TypedTime(unittest.TestCase):
@@ -40,10 +41,7 @@ class TypedTime(unittest.TestCase):
 class HiddenTk(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        try:
-            cls.root = tk.Tk()
-        except tk.TclError as exc:
-            raise unittest.SkipTest(f"Tk is not usable here: {exc}") from None
+        cls.root = new_tk_root()
         cls.root.withdraw()
         cls.addClassCleanup(cls.root.destroy)
 

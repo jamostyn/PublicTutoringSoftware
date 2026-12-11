@@ -13,7 +13,7 @@ import sys
 import time
 import unittest
 
-from tests.helpers import PROJECT_ROOT, TempFolderCase
+from tests.helpers import PROJECT_ROOT, TempFolderCase, needs_real_machine
 
 LAUNCHER = "Student Organizer.command"
 
@@ -32,6 +32,7 @@ def wait_for(check, seconds=8):
     return False
 
 
+@needs_real_machine
 @unittest.skipUnless(sys.platform == "darwin", "the .command launcher is Mac only")
 class MacLauncher(TempFolderCase):
     def launch(self, run_py: str, terminal="Apple_Terminal"):

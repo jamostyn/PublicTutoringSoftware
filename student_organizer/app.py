@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__, config, in_use, richtext, sessions, times, updates
+from . import __version__, config, in_use, richtext, sessions, times, todos, updates
 from .compat import (ACCENT, FILE_MANAGER, IS_MAC, IS_WIN, MOD_KEY, MOD_LABEL, MUTED,
                      RIGHT_CLICK_EVENTS, TEXT_FG, enable_dpi_awareness, open_path,
                      refresh_timezone, resource_path, set_window_icon, ui_font)
-from .contacts import as_dicts, contacts_field, describe_contact, recipients
+from .contacts import (as_dicts, contacts_field, describe_contact, describe_missing,
+                       missing_contacts, recipients)
 from .email_templates import TemplatesDialog
+from .todo_tab import TodoTab
 from .email_update import UpdateWindow
 from .datepicker import DateTimeField
 from .db import Database, NewerData
@@ -134,7 +137,8 @@ class App(tk.Tk):
         self._kept_out = False  # data found but not opened (too new, or in use elsewhere)
         self._lock = ""  # token of our in-use note in the data folder
         self._told_taken_over = False
-        self.update_button: UpdateButton | None = None  # development copies only
+        self.update_backend = updates.current()  # None: running from source, nothing to follow
+        self.update_button: UpdateButton | None = None
 
         self._build_menu()
         self._build_layout()
@@ -201,8 +205,9 @@ class App(tk.Tk):
         menubar.add_cascade(label="Practice", menu=practicem)
 
         helpm = tk.Menu(menubar, tearoff=False)
-        if updates.is_dev_copy():
+        if self.update_backend:
             helpm.add_command(label=f"{CHECK}…", command=lambda: self.update_button.clicked())
+            self._help_menu = helpm
         helpm.add_command(label="About", command=self._about)
         menubar.add_cascade(label="Help", menu=helpm)
         self.config(menu=menubar)
@@ -215,8 +220,9 @@ class App(tk.Tk):
         # The bottom bar goes first: in a small window, what is packed last gets squeezed out.
         bottom = ttk.Frame(self)
         bottom.pack(fill="x", side="bottom")
-        if updates.is_dev_copy():
-            self.update_button = UpdateButton(bottom, self._restart)
+        if self.update_backend:
+            self.update_button = UpdateButton(bottom, self._restart, self.update_backend,
+                                              self._update_busy)
             self.update_button.pack(side="right", padx=4, pady=2)
         self.status = ttk.Label(bottom, text="", relief="sunken", anchor="w", padding=(8, 2))
         self.status.pack(side="left", fill="x", expand=True)
@@ -245,7 +251,7 @@ class App(tk.Tk):
         ttk.Checkbutton(left, text="Show inactive students", variable=self.show_inactive,
                         command=self._load_students).pack(anchor="w", pady=(0, 4))
         self.students = Table(left, [("name", "Name", 135), ("year", "Year", 75),
-                                     ("last", "Last session", 95)],
+                                     ("last", "Last session", 95), ("flag", "⚠", 28)],
                               height=20, stretch_col="name")
         self.students.pack(fill="both", expand=True)
         self.students.bind_select(self._on_student_select)
@@ -271,6 +277,7 @@ class App(tk.Tk):
         self._build_meetings_tab()
         self._build_messages_tab()
         self._build_practice_tab()
+        self._build_todo_tab()
         paned.add(right, weight=1)
 
     def _build_overview_tab(self):
@@ -364,6 +371,47 @@ class App(tk.Tk):
             "subject", ("Log message", self._add_message), self._edit_message,
             self._delete_message, "Message")
         self.messages.bind_select(self._preview_message)
+
+    TODO_TAB = 4      # tabs are switched by position: Overview, Sessions, Messages, Practice, To-do
+
+    def _build_todo_tab(self):
+        self.todo_tab = TodoTab(
+            self.tabs, db_of=lambda: self.db,
+            load_todos=lambda done: todos.everything(self.db, done, name_of=_display_name),
+            students=lambda: [(s["id"], _display_name(s)) for s in self.db.list_students()],
+            current_student=lambda: self.student_id, on_open=self._open_todo,
+            on_change=lambda n: self.tabs.tab(self.todo_tab, text=f"To-do ({n})" if n else "To-do"))
+        self.tabs.add(self.todo_tab, text="To-do")
+        self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.tabs.index("current") ==
+                       self.TODO_TAB and self.todo_tab.reload(), add="+")
+
+    def _show_student(self, sid: int) -> None:
+        """Select a student, clearing the list's filters if they hide them."""
+        if not self.students.tree.exists(str(sid)):
+            self.search_var.set("")
+            self.subject_filter.set("All subjects")
+            self.tag_filter.set(ALL_TAGS)
+            if not self.db.get_student(sid)["active"]:
+                self.show_inactive.set(True)
+        self.student_id = sid
+        self._load_students()
+
+    def _open_todo(self, todo) -> None:
+        """Go where a to-do can be done."""
+        if todo.student_id is None:
+            return
+        self._show_student(todo.student_id)
+        if todo.go == todos.GO_MESSAGES:
+            self.tabs.select(2)
+        elif todo.go == todos.GO_SESSION:
+            self.tabs.select(1)
+            self.meetings.select(todo.item_id)
+            self._preview_meeting()
+        elif todo.go == todos.GO_STUDENT:
+            self.tabs.select(0)
+            self._edit_student()
+        else:
+            self.tabs.select(0)
 
     def _build_practice_tab(self):
         tab = ttk.Frame(self.tabs, padding=12)
@@ -523,6 +571,7 @@ class App(tk.Tk):
         self.after(CLOCK_MS, self._tick)
         folder = config.get_data_dir()
         if folder and folder.is_dir() and self._open_db(folder):
+            self._startup_done()
             return
         if self._kept_out:
             return  # stay open without data: Settings or the update button can sort it out
@@ -537,6 +586,24 @@ class App(tk.Tk):
                 "organizer.db. Otherwise pick (or create) an empty folder.", parent=self)
         if not self._choose_folder() and not self._kept_out:
             self.destroy()
+        elif self.db:
+            self._startup_done()
+
+    def _startup_done(self):
+        """Data is open: say how the last update went (once), then look for a new version."""
+        note = getattr(self.update_backend, "take_note", lambda: None)()
+        if note:
+            messagebox.showinfo(APP_TITLE, note, parent=self)
+        if self.update_button:
+            self.update_button.auto_check()
+
+    def _update_busy(self, label):
+        """While an update check or install runs: grey out the Help entry, say so in the status bar."""
+        self._help_menu.entryconfigure(0, state="disabled" if label else "normal")
+        if label == "Updating…":
+            self.status.configure(text="Updating… the app will close and open again by itself.")
+        elif label is None:
+            self._show_status() if self.db else self.status.configure(text="")
 
     def _choose_folder(self) -> bool:
         path = filedialog.askdirectory(parent=self, title="Choose your student data folder",
@@ -576,6 +643,7 @@ class App(tk.Tk):
         self.student_id = None
         self._show_status()
         self._load_students()
+        self.todo_tab.reload()
         return True
 
     def _open_folder(self):
@@ -598,9 +666,12 @@ class App(tk.Tk):
         rows = self.db.list_students(self.show_inactive.get(), self.search_var.get().strip(),
                                      chosen["subject"], chosen["tag"])
         last = self.db.last_meetings()
+        contacts = self.db.contacts_by_student()
         self.students.load([(r["id"], (_display_name(r) + ("" if r["active"] else "  (inactive)"),
                                        year_label(r["grad_date"], short=True),
-                                       (last.get(r["id"]) or "")[:10]))
+                                       (last.get(r["id"]) or "")[:10],
+                                       # ⚠: missing a parent or counselor contact
+                                       "⚠" if missing_contacts(contacts.get(r["id"], [])) else ""))
                             for r in rows])
         if self.student_id is not None and self.students.tree.exists(str(self.student_id)):
             self.students.select(self.student_id)
@@ -718,6 +789,9 @@ class App(tk.Tk):
                 ", ".join(self.db.get_student_subjects(self.student_id)),
                 ", ".join(self.db.get_student_tags(self.student_id)),
                 "" if s["active"] else "inactive"]
+        missing = missing_contacts(self.db.list_contacts(self.student_id))
+        if missing:
+            bits.append(f"⚠ Missing {describe_missing(missing)}")
         self.subheader.configure(text="  ·  ".join(b for b in bits if b))
         self._refresh_overview(s)
         self._load_meetings()
@@ -776,6 +850,7 @@ class App(tk.Tk):
         """Refresh everything that might show counts or dates after an edit."""
         self._refresh_overview()
         self._load_students()
+        self.todo_tab.reload()
 
     # -- meetings ---------------------------------------------------------
     def _load_meetings(self):
@@ -1248,7 +1323,7 @@ class App(tk.Tk):
     def _about(self):
         folder = self.db.data_dir if self.db else "(none)"
         messagebox.showinfo("About", f"{APP_TITLE}\nVersion {__version__}\n"
-                            + (updates.describe_copy() + "\n" if self.update_button else "") + "\n"
+                            + (self.update_backend.describe() + "\n" if self.update_backend else "") + "\n"
                             f"Data folder:\n{folder}", parent=self)
 
     def _let_go(self):
@@ -1281,14 +1356,21 @@ class App(tk.Tk):
     def _restart(self):
         self._let_go()  # before the new copy opens the same data
         try:
-            updates.start_again()
+            self.update_backend.start_again()
         except OSError as exc:
             messagebox.showwarning(APP_TITLE, "The update is in place, but the app couldn't "
                                    f"restart itself. Open it again yourself.\n\n{exc}", parent=self)
         self.destroy()
 
 
-def main():
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--self-test"]:        # headless: no window, for the build and the updater
+        from . import selftest
+        sys.exit(selftest.run(argv[1:]))
+    if argv[:1] == ["--apply-update"]:     # the helper that swaps in a downloaded version
+        from . import release_install
+        sys.exit(release_install.helper_main(argv[1:]))
     enable_dpi_awareness()
     app = App()
     app.mainloop()

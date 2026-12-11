@@ -1,7 +1,7 @@
 # Architecture
 
 How the code is split, what each part owns, and what it may depend on.
-Kept in step with the code; see `WORKLOG.md` for what changed when.
+Kept in step with the code; see `../CHANGELOG.md` for what changed when.
 For features and how to run the app, see `README.md`. For file and table
 layouts, see `DATA_FORMATS.md`.
 
@@ -20,6 +20,8 @@ app.py ──► practice.py ──► importers.py, db.py, times.py, datepicker
   ├──► compat.py
   ├──► times.py ──► compat.py
   ├──► update_button.py ──► updates.py ──► compat.py
+  ├──► release_update.py ──► release_install.py ──► compat.py, config.py, updates.py (UpdateError)
+  ├──► selftest.py ──► compat.py, db.py (headless check, for --self-test)
   ├──► settings_dialog.py ──► widgets.py, compat.py
   ├──► in_use.py ──► times.py
   └──► db.py ──► times.py, school.py   (school only inside the one-time grade upgrade)
@@ -27,18 +29,23 @@ app.py ──► practice.py ──► importers.py, db.py, times.py, datepicker
 
 | File | Owns (one job) | May depend on | Opens windows? |
 |---|---|---|---|
-| `compat.py` | Every Windows / Mac / Linux difference: fonts, shortcut key, right-click events, settings folder, opening files, colours, icon, noticing a time zone change, reading formatted text from the clipboard (`clipboard_html`); also where bundled files are (`resource_path`) | standard library only | no |
-| `config.py` | Reading and writing `settings.json` | `compat` | no |
+| `compat.py` | Every Windows / Mac / Linux difference: fonts, shortcut key, right-click events, settings folder, opening files, colours, icon, noticing a time zone change, reading formatted text from the clipboard (`clipboard_html`); also where bundled files are (`resource_path`); and what a packaged app needs to replace itself: where it is (`app_location`), unzipping it, starting it again, waiting for a program to quit | standard library only | no |
+| `config.py` | Reading and writing `settings.json`; `state_path()` for the app's other small files in the per-user settings folder | `compat` | no |
 | `school.py` | Graduation date → year in school, and how both are worded | standard library only | no |
 | `times.py` | Stored times, typed times, the computer's zone and students' zones | `compat` | no |
-| `updates.py` | Fetching and applying updates in a development copy (runs `git`), and starting the app again | `compat` | no |
+| `updates.py` | Updating a development copy (a `git` clone): fetch, apply, start again; and `current()`, which picks the updater that fits this copy (git clone, packaged app, or none). Every updater offers `check()`, `apply()`, `start_again()`, `describe()` | `compat` | no |
+| `release_update.py` | The packaged app's updater: asks the public repo's GitHub Releases for the newest version, compares versions, picks this system's file, downloads it and checks size and SHA-256, once-a-day limit for the automatic check, and the four updater functions | `release_install`, `compat`, `config`, `updates` (only `UpdateError`) | no |
+| `release_install.py` | Putting a downloaded version in place of the running app: unpack, self-test, swap with a backup, roll back, the `--apply-update` helper, and the note the next start shows | `compat`, `config`, `updates` (only `UpdateError`) | no |
+| `selftest.py` | `--self-test`: a headless check that a built app is whole (code imports, database opens, bundled files, secure connections); no window | `compat`, `db` | no |
 | `in_use.py` | The note in the data folder saying which computer has it open | `times` | no |
 | `settings_dialog.py` | The Settings window (data folder) | `compat`, `widgets` | yes |
-| `update_button.py` | The Check for updates button and what it says | `updates` | yes |
+| `update_button.py` | The Check for updates button and what it says, including the quiet automatic check at start-up. Gets its updater (`updates.current()`) as an argument | `updates` (only `UpdateError`) | yes |
 | `sessions.py` | A session's flag: upcoming, or its AI summary overdue; which sessions are new since the last update | `times` | no |
 | `pdf.py` | Writing a PDF file (built-in fonts, pages, links, bookmarks) | standard library only | no |
 | `notes_pdf.py` | Laying out the session-notes PDF: contents page, one section per session | `pdf`, `richtext`, `times` | no |
 | `email_templates.py` | Update email templates: their slots, filling them in, and the templates window | `times`, `widgets` | yes |
+| `todos.py` | The to-do list's contents: automatic to-dos worked out from the data (update due, missing contacts, overdue summaries) and the hand-added ones | `contacts`, `sessions`, `times` | no |
+| `todo_tab.py` | The To-do tab: the list, opening a to-do, adding/editing/ticking off your own | `todos`, `widgets` | yes |
 | `email_update.py` | The Write update window: choosing sessions and contacts, writing the email and PDF | `compat`, `contacts`, `email_templates`, `notes_pdf`, `sessions`, `widgets` | yes |
 | `importers.py` | Turning an uploaded file into a list of problems | standard library only | no |
 | `db.py` | All storage: tables, upgrades, backups, every query. Converts times to the computer's current zone as they are read | `times`, `school` (upgrade only) | no |
@@ -117,7 +124,13 @@ while a form is open.
 - The main window builds and fills in for a student (tested hidden).
 - Not covered by tests, must be looked at by a person: anything that needs a
   visible window (how dialogs look, sizes, dark mode, shortcuts, right-click), the
-  launchers, and the Mac and Windows builds. See `ROADMAP.md`.
+  launchers, and the Mac and Windows builds.
+
+## Development tools (not part of the app)
+
+| File | Job |
+|---|---|
+| `tools/make_icon.py`, `tools/update_timezones.py` | Generate the icons and the bundled zone rules |
 
 ## Known untidy spots (seen, not changed)
 

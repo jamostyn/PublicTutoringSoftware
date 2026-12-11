@@ -23,7 +23,7 @@ UPDATES_DIR = "updates"                    # <data folder>/updates/<student>/<da
 TEMPLATES_FILENAME = "update_templates.json"  # the update emails' wordings, kept with the data
 MAX_BACKUPS = 15
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS students (
@@ -170,6 +170,15 @@ CREATE TABLE IF NOT EXISTS updates (
     recipients  TEXT DEFAULT '',            -- addresses, as copied into the email
     meeting_ids TEXT DEFAULT '',            -- sessions in the PDF, e.g. '4,7,9'
     pdf_file    TEXT DEFAULT ''             -- path relative to the data folder
+);
+
+-- To-dos the tutor adds by hand (the automatic ones are worked out, not stored).
+CREATE TABLE IF NOT EXISTS todos (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id  INTEGER REFERENCES students(id) ON DELETE CASCADE,  -- empty: not about one student
+    text        TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    done_at     TEXT DEFAULT ''              -- when it was ticked off; empty = still to do
 );
 
 CREATE INDEX IF NOT EXISTS idx_meetings_student ON meetings(student_id, meeting_at);
@@ -465,6 +474,37 @@ class Database:
         return self.conn.execute(
             f"SELECT {_shown('meetings')}, * FROM meetings WHERE student_id = ? "
             f"ORDER BY {_moment('meetings')} DESC", (sid,)).fetchall()
+
+    def contacts_by_student(self) -> dict:
+        """{student_id: [contact rows]} for every student with contacts."""
+        out: dict = {}
+        for c in self.conn.execute("SELECT * FROM contacts ORDER BY id"):
+            out.setdefault(c["student_id"], []).append(c)
+        return out
+
+    def last_messages(self) -> dict:
+        """{student_id: when the last parent message was sent}"""
+        return dict(self.conn.execute(
+            f"SELECT student_id, to_local(MAX({_moment('messages')}), 0) FROM messages "
+            "GROUP BY student_id").fetchall())
+
+    # -- to-dos added by hand -----------------------------------------------
+    def list_todos(self, include_done: bool = False):
+        sql = "SELECT * FROM todos" + ("" if include_done else " WHERE COALESCE(done_at, '') = ''")
+        return self.conn.execute(sql + " ORDER BY done_at != '', id").fetchall()
+
+    def add_todo(self, text: str, student_id: int | None = None) -> int:
+        return self._insert("todos", {"text": text.strip(), "student_id": student_id,
+                                      "created_at": now_str()})
+
+    def update_todo(self, tid: int, text: str, student_id: int | None) -> None:
+        self._update("todos", tid, {"text": text.strip(), "student_id": student_id})
+
+    def set_todo_done(self, tid: int, done: bool) -> None:
+        self._update("todos", tid, {"done_at": now_str() if done else ""})
+
+    def delete_todo(self, tid: int) -> None:
+        self._delete("todos", tid)
 
     def last_meetings(self) -> dict:
         """{student_id: when they last met}"""

@@ -1,5 +1,5 @@
 # Creates Start Menu and Desktop shortcuts for Student Organizer.
-# Uses the built exe if it exists (dist\StudentOrganizer\StudentOrganizer.exe),
+# Uses the built exe if it exists (dist\StudentOrganizer.exe),
 # otherwise launches the source with pythonw.exe (no console window).
 #
 # Run:  powershell -ExecutionPolicy Bypass -File install_shortcuts.ps1
@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $name = "Student Organizer"
 $icon = Join-Path $root "assets\app.ico"
-$exe  = Join-Path $root "dist\StudentOrganizer\StudentOrganizer.exe"
+$exe  = Join-Path $root "dist\StudentOrganizer.exe"
 
 if (Test-Path $exe) {
     $target = $exe

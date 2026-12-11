@@ -19,6 +19,12 @@ APP_NAME = "StudentOrganizer"
 MEETING_TIME = "17:00"  # a new meeting's starting time until the user picks another
 
 
+def state_path(name: str) -> Path:
+    """A file (or folder) of the app's own in the per-user settings folder, e.g. the update
+    check's note. Never in the data folder."""
+    return config_dir(APP_NAME) / name
+
+
 def _settings_path() -> Path:
     return config_dir(APP_NAME) / "settings.json"
 

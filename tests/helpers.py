@@ -14,6 +14,30 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+# Claude's agent sandbox sets SANDBOX_RUNTIME. There Tk cannot start (a failed start makes macOS
+# show a "Python quit unexpectedly" window on the owner's screen) and real macOS apps
+# (osascript) are blocked, so tests that need either skip themselves. They run on the owner's Mac.
+IN_SANDBOX = bool(os.environ.get("SANDBOX_RUNTIME"))
+# GitHub's test machines set CI=true. Tests that drive other Mac apps (osascript, Terminal) skip there
+# too; the run summary lists them as "Mac only" (.github/workflows/tests.yml).
+IN_CI = os.environ.get("CI", "").lower() == "true"
+needs_real_mac_apps = unittest.skipIf(
+    IN_SANDBOX or IN_CI, "Mac only: drives other Mac apps (osascript); not in the sandbox or on GitHub")
+# The sandbox also stops git from making a repository (its hooks folder is protected) and stops
+# a program from opening a pseudo-terminal.
+needs_real_machine = unittest.skipIf(IN_SANDBOX, "git init / terminals are blocked in the sandbox")
+
+
+def new_tk_root():
+    """A Tk root for a window test, or skips the test ("needs window") when none can be made."""
+    import tkinter as tk
+    if IN_SANDBOX:
+        raise unittest.SkipTest("needs window")
+    try:
+        return tk.Tk()
+    except tk.TclError as exc:
+        raise unittest.SkipTest(f"Tk is not usable here: {exc}") from None
+
 
 class TempFolderCase(unittest.TestCase):
     """Gives each test its own empty folder at ``self.tmp``."""

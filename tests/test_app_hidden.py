@@ -1,6 +1,6 @@
 """The main window, built but never shown.
 
-Rules (CLAUDE.md): the window is hidden straight after it is created, the
+Rules: the window is hidden straight after it is created, the
 start-up prompt is switched off, and nothing calls update()/mainloop(). Forms are opened
 from the hidden window with wait_window() replaced by a script that fills them in,
 so they stay hidden and never wait for a person. If this computer has no usable Tk, these tests are skipped.
@@ -18,7 +18,7 @@ from student_organizer import app as appm
 from student_organizer.contacts import SELF
 from student_organizer.practice import CompletionDialog
 from student_organizer.widgets import FormDialog, form_keys
-from tests.helpers import INDIA, LOS_ANGELES, NEW_YORK, computer_in, write_outline
+from tests.helpers import IN_SANDBOX, INDIA,LOS_ANGELES, NEW_YORK, computer_in, write_outline
 
 
 REAL_STARTUP = appm.App._startup        # setUpClass replaces it
@@ -32,6 +32,8 @@ class HiddenApp(unittest.TestCase):
         startup = mock.patch.object(appm.App, "_startup", lambda self: None)
         startup.start()
         cls.addClassCleanup(startup.stop)
+        if IN_SANDBOX:
+            raise unittest.SkipTest("needs window")
         try:
             with mock.patch.object(appm.updates, "is_dev_copy", return_value=True):
                 cls.app = appm.App()
@@ -96,10 +98,12 @@ class HiddenApp(unittest.TestCase):
 
     def test_tab_order(self):
         """Catches: tabs being reordered while app.py still switches to them by
-        number (select(1) = Meetings, select(2) = Parent Messages, select(3) = Practice)."""
+        number (select(1) = Sessions, select(2) = Parent Messages, select(3) = Practice,
+        App.TODO_TAB = To-do). The To-do title carries a count, e.g. "To-do (3)"."""
         tabs = self.app.tabs
-        self.assertEqual([tabs.tab(i, "text") for i in range(tabs.index("end"))],
-                         ["Overview", "Sessions", "Parent Messages", "Practice"])
+        self.assertEqual([tabs.tab(i, "text").split(" (")[0] for i in range(tabs.index("end"))],
+                         ["Overview", "Sessions", "Parent Messages", "Practice", "To-do"])
+        self.assertEqual(tabs.tab(self.app.TODO_TAB, "text").split(" (")[0], "To-do")
 
     def test_message_form_matches_what_the_database_saves(self):
         """Catches: a box added to the parent-message form that is silently never saved."""
@@ -450,6 +454,58 @@ class HiddenApp(unittest.TestCase):
             if win.winfo_exists():
                 win.destroy()
             self.db.set_templates([])
+
+    def test_student_missing_a_counselor_is_flagged_until_one_is_added(self):
+        """Catches: the ⚠ column or the header line not showing a missing contact, or
+        staying after the contact is added."""
+        app = self.app
+        self.assertEqual(app.students.tree.set(str(self.sid), "flag"), "⚠")
+        self.assertIn("Missing a counselor contact", app.subheader.cget("text"))
+        old = [dict(c) for c in self.db.list_contacts(self.sid)]
+        try:
+            self.db.set_student_contacts(self.sid, old + [
+                {"relationship": "Counselor", "name": "Sam", "email": "sam@example.com"}])
+            app._after_change()
+            self.assertEqual(app.students.tree.set(str(self.sid), "flag"), "")
+            self.assertNotIn("Missing", app.subheader.cget("text"))
+        finally:
+            self.db.set_student_contacts(self.sid, old)
+            app._after_change()
+
+    def test_todo_tab_lists_and_opens_where_the_work_is(self):
+        """Catches: automatic to-dos not reaching the tab (or its count); opening an
+        update to-do not landing on that student's Parent Messages tab; or a hand-added
+        to-do not being saved."""
+        app = self.app
+        other = self.db.add_student(name="Made-up Ben")
+        try:
+            app._after_change()
+            tab = app.todo_tab
+            rows = {(t.student, t.text) for t in tab.items.values()}
+            self.assertIn(("Made-up Ben", "Send an update (nothing sent yet)"), rows)
+            self.assertIn(("Made-up Ben", "Add a parent contact and a counselor contact"), rows)
+            self.assertEqual(app.tabs.tab(app.TODO_TAB, "text"), f"To-do ({len(tab.items)})")
+            iid = next(i for i, t in tab.items.items()
+                       if t.student == "Made-up Ben" and t.go == "messages")
+            tab.tree.selection_set(iid)
+            tab.open_selected()
+            self.assertEqual((app.student_id, app.tabs.index("current")), (other, 2))
+
+            def fill(form):
+                form._widgets["text"][1].set("Print the practice sheet")
+                form._ok()
+            self.run_forms(tab.add, fill)
+            mine = [t for t in tab.items.values() if t.kind == "Mine"]
+            self.assertEqual([(t.text, t.student_id) for t in mine],
+                             [("Print the practice sheet", other)])   # about the selected student
+        finally:
+            for t in self.db.list_todos(include_done=True):
+                self.db.delete_todo(t["id"])
+            self.db.delete_student(other)
+            app.student_id = self.sid
+            app._load_students()
+            app._after_change()
+            app.tabs.select(0)
 
     def test_session_subject_is_automatic_with_one_and_chosen_with_several(self):
         """Catches: a one-subject student's session not getting that subject; a session

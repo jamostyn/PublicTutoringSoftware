@@ -1,6 +1,6 @@
 """Opening data folders made by older versions of the app (db.py: SCHEMA + _migrate).
 
-The rule (CLAUDE.md): a new column goes in SCHEMA for new folders AND in
+The rule: a new column goes in SCHEMA for new folders AND in
 Database._migrate() for existing ones, and SCHEMA_VERSION is bumped.
 """
 
@@ -102,6 +102,17 @@ V11_TABLES = V10_TABLES + """
 ALTER TABLE meetings ADD COLUMN subject TEXT DEFAULT '';
 """
 
+# What version 12 added (frozen 2026-12-10). DO NOT edit, for the same reason.
+V12_TABLES = V11_TABLES + """
+CREATE TABLE todos (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id  INTEGER REFERENCES students(id) ON DELETE CASCADE,
+    text        TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    done_at     TEXT DEFAULT ''
+);
+"""
+
 # The earliest shape the upgrade code knows about: before graduation dates,
 # sections, homework/session logging, subjects and plans existed.
 EARLIEST_TABLES = """
@@ -174,6 +185,11 @@ class Upgrades(TempFolderCase):
         upgraded = self.open_db(self.make_old_folder(V11_TABLES))
         self.assertEqual(shape(upgraded.conn), self.fresh_shape())
 
+    def test_version_12_folder_ends_up_identical_to_a_new_one(self):
+        """Catches: the same mistake for folders made since the to-do list."""
+        upgraded = self.open_db(self.make_old_folder(V12_TABLES))
+        self.assertEqual(shape(upgraded.conn), self.fresh_shape())
+
     def test_upgrade_gives_one_subject_students_sessions_that_subject_once(self):
         """Catches: old sessions of a one-subject student left without it; a student
         with several subjects (or none) getting a guessed one; or the fill-in running
@@ -240,11 +256,11 @@ class Upgrades(TempFolderCase):
         """Catches: changing the tables without bumping SCHEMA_VERSION."""
         conn = sqlite3.connect(":memory:")
         self.addCleanup(conn.close)
-        conn.executescript(V11_TABLES)
+        conn.executescript(V12_TABLES)
         if shape(conn) != self.fresh_shape():
-            self.assertGreater(dbm.SCHEMA_VERSION, 11)
+            self.assertGreater(dbm.SCHEMA_VERSION, 12)
         else:
-            self.assertEqual(dbm.SCHEMA_VERSION, 11)
+            self.assertEqual(dbm.SCHEMA_VERSION, 12)
 
     def test_data_from_a_newer_version_is_refused_untouched(self):
         """Catches: a computer that hasn't been updated opening newer data, where it would

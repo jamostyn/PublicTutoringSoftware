@@ -4,8 +4,8 @@ For each kind of change, every place it must touch. Miss one and the app
 either crashes on existing data or silently drops what the user typed.
 
 Always: run the tests before and after
-(`python3 -m unittest discover -s tests -t .`), and add a `docs/WORKLOG.md`
-entry.
+(`python3 -m unittest discover -s tests -t .`), and add a `CHANGELOG.md`
+line if users will notice the change.
 
 ## Add or change a database column
 
@@ -15,7 +15,7 @@ entry.
 3. Bump `SCHEMA_VERSION` in `db.py`.
 4. If a window should save it: the matching `*_FIELDS` tuple in `db.py`.
 5. `docs/DATA_FORMATS.md`.
-6. Tests: **do not edit** `V5_TABLES` to `V11_TABLES` in
+6. Tests: **do not edit** `V5_TABLES` to `V12_TABLES` in
    `tests/test_upgrades.py`; they stand for data folders that already exist.
    Add a frozen copy of the new version, and point
    `test_schema_version_is_bumped_when_the_tables_change` at it.
@@ -106,7 +106,9 @@ Guard: `test_tab_order`.
 | `assets/` and icon file names | `compat.set_window_icon`, `compat.resource_path("assets")`, both build scripts, `tools/make_icon.py` |
 | Start file `run.py` | `updates.start_again`, both build scripts, `Student Organizer.command` |
 
-Guard: `tests/test_agreements.py::LaunchersAndBuilds`.
+| Release file names (`StudentOrganizer-mac-arm64.zip`, `...-windows-x64.exe`, `.sha256`) | `release_update.py`, `build_mac.sh`, `build_exe.ps1`, `.github/workflows/release.yml`, `README.md` |
+
+Guard: `tests/test_agreements.py::LaunchersAndBuilds`, `tests/test_release_update.py::NamesAgree`.
 
 ## Rename the GitHub repo or its main branch
 

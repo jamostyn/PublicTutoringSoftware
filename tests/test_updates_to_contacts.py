@@ -13,7 +13,7 @@ from pathlib import Path
 
 from student_organizer import email_templates, email_update, notes_pdf, pdf, richtext, sessions
 from student_organizer.contacts import email_line
-from tests.helpers import TempFolderCase
+from tests.helpers import TempFolderCase, needs_real_mac_apps
 
 NOW = datetime(2026, 12, 9, 20, 0)
 
@@ -225,6 +225,7 @@ class NotesPdf(unittest.TestCase):
         self.assertRegex(body, r"/HelveticaBold 16\.00 Tf [\d. ]+Td \(Big\)")
         self.assertIn("0.753 0.000 0.000 rg", body)
 
+    @needs_real_mac_apps
     @unittest.skipUnless(sys.platform == "darwin", "uses macOS's own PDF reader")
     def test_macos_reads_the_pdf(self):
         """Catches: a PDF that a real reader can't open, or whose links and bookmarks

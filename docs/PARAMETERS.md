@@ -20,17 +20,27 @@ it has not been guessed.
 | Mac font size shift | +3 points | `compat.ui_font` | Stated in `compat.py`: macOS draws the same size smaller; its normal UI text is 13 pt |
 | Text colours | `#111111` on `#ffffff` / `#f7f7f7` | `compat.TEXT_FG`, `TEXT_BG`, `TEXT_BG_READONLY` | Stated in `compat.py`: keeps text readable in macOS dark mode |
 | Main window size | 1200×760, minimum 900×560 | `app.App.__init__` | Why: not recorded |
-| Version | 0.1.0 | `student_organizer/__init__.py` | Shown in Help → About. Not used by the build scripts |
+| Version | 0.1.0 | `student_organizer/__init__.py` | Shown in Help → About and compared with the newest release by the updater. `tools/release.py` writes it; the release workflow refuses a tag that differs |
 | Student time zones | 38 choices | `times.ZONES`, rules in `assets/timezones/` | Common zones. Bundled because Python on Windows has no rules of its own |
 | Time zone check | every minute | `app.CLOCK_MS` | The student's clock shows minutes |
 | Where updates come from | `main` on the clone's `origin` | `updates.BRANCH` | Finished, tested work only |
+| Release files | `StudentOrganizer-mac-arm64.zip`, `StudentOrganizer-windows-x64.exe`, each with `<name>.sha256` | `release_update.MAC_ASSET`, `WINDOWS_ASSET`, `build_mac.sh`, `build_exe.ps1`, `.github/workflows/release.yml` | Names the app looks for in a release. **Four copies**; a test checks they agree |
+| Public repo the app updates from | `jamostyn/PublicTutoringSoftware` | `release_update.REPO` | Where releases are published |
+| Automatic update check | at most once a day, at start-up | `release_update.CHECK_EVERY_S` | GitHub allows 60 anonymous requests an hour; once a day is plenty. The button always checks |
+| Update server wait | 20 seconds per request | `release_update.TIMEOUT_S` | A slow connection; after that, a plain message |
+| Largest download accepted | 400 MB | `release_update.MAX_BYTES` | Far above a real build (about 12 MB); stops a runaway download |
+| Hosts the updater will contact | github.com, githubusercontent.com, https only | `release_update.TRUSTED_HOSTS` | A release can't point the app at another server |
+| Built app's own check | 180 seconds | `release_install.SELF_TEST_TIMEOUT_S` | A one-file Windows program unpacks itself first |
+| Helper waits for the app to quit | 60 seconds | `release_install.QUIT_TIMEOUT_S` | If the old app is still open (a form waiting?), nothing is swapped |
 | Update time limit | 60 seconds per step | `updates.TIMEOUT_S` | A small download on a slow connection |
 | Changes listed in an update | 10 | `update_button.MAX_LINES` | More would not fit in a message box |
+| Update due | 14 days after the last parent message | `todos.MESSAGE_EVERY` | The owner (2026-12-10): an active student without a message sent within two weeks gets a to-do |
+| Contacts every student needs | a parent and a counselor, each with an email or phone | `contacts.REQUIRED_CONTACTS` | The owner (2026-12-10). Matched by words in the typed relationship, so variants count |
 | AI summary due | 2 hours after a session ends | `sessions.SUMMARY_DELAY` | The owner: AI notes arrive about two hours after a session (2026-12-09). Sets the *Needs AI summary* flag |
 | Assumed session length | 60 minutes | `sessions.DEFAULT_LENGTH_MIN` | For a session logged with no length, to find when it ended; matches the new-session default |
 | Address separator | `; ` | `contacts.ADDRESS_SEPARATOR` | What Outlook puts between addresses, so a pasted line splits into separate recipients |
 | Notes PDF page | US Letter, 3/4 inch margins, body 10.5 pt | `pdf.PAGE_W`/`PAGE_H`, `notes_pdf.MARGIN`, `BODY_PT` | Letter is the US paper size; summaries keep their own sizes |
-| Database version | 11 | `db.SCHEMA_VERSION` | Bump on every table change (see `CHANGE_PROTOCOL.md`) |
+| Database version | 12 | `db.SCHEMA_VERSION` | Bump on every table change (see `CHANGE_PROTOCOL.md`) |
 | Formatted text sizes | 6–72 pt; A+/A− steps 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72 | `richtext.MIN_SIZE`, `MAX_SIZE`, `SIZE_STEPS` | Sizes as on Windows (10 = body); the box adds the Mac shift. Steps are the usual word-processor list |
 | Largest pasted space above/below a paragraph | 72 pt | `richtext.MAX_SPACE` | Stops a broken page from pushing text far apart |
 | List indent | 18 pt per level, wrapped lines 10 pt further | `rich_box.INDENT_PT`, `HANGING_PT` | Wrapped lines of a bullet line up after the bullet |

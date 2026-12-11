@@ -9,6 +9,7 @@ from unittest import mock
 
 from student_organizer import compat, richtext
 from student_organizer.richtext import dump, from_html, load, plain, style_of, tags_of
+from tests.helpers import needs_real_mac_apps
 
 
 def styles(runs):
@@ -155,6 +156,7 @@ class Clipboard(unittest.TestCase):
                 mock.patch.object(compat, "IS_MAC", True):
             self.assertEqual(compat.clipboard_html(None), "")
 
+    @needs_real_mac_apps
     @unittest.skipUnless(sys.platform == "darwin", "the Mac pasteboard")
     def test_mac_reads_html_and_rtf_from_a_pasteboard(self):
         """Catches: the Mac reader not finding HTML, or not turning RTF (what Mac apps
