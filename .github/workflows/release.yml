@@ -39,7 +39,12 @@ jobs:
         run: python -c "import tkinter; root = tkinter.Tk(); root.withdraw(); print('Tk', tkinter.TkVersion); root.destroy()"
       - name: Tests (the whole suite)
         shell: bash
-        run: python -m unittest discover -s tests -t . -v
+        run: python -X faulthandler -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
+      # Read back later without signing in (tools/ci_status.py): one annotation per failing test.
+      - name: Name the failing tests
+        if: failure()
+        shell: bash
+        run: grep -E '^(FAIL|ERROR):|Fatal Python error|File ".*tests' tests.log | head -20 | sed 's/^/::error title=Failing test::/' || true
       - name: Build the Mac app
         if: runner.os == 'macOS'
         run: bash build_mac.sh

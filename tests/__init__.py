@@ -37,6 +37,8 @@ FAKE_HOME = _FAKE_HOME
 
 # A window test that gets stuck would otherwise hang silently. After 2 minutes
 # (the whole suite takes seconds) print where it is stuck, and stop.
+# A crash that kills Python outright (Windows reports it as exit code 3) now prints where it was.
+faulthandler.enable()
 faulthandler.dump_traceback_later(120, exit=True)
 atexit.register(faulthandler.cancel_dump_traceback_later)
 
