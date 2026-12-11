@@ -4,7 +4,11 @@ What changed in each release. The newest section's lines appear in the app as "W
 update is offered, so write them for the owner, not for programmers. Each release needs a section
 here before the release script will run.
 
-## [0.2.0] - unreleased
+## [0.2.1] - unreleased
+- Windows: the program now passes its own tests on Windows before it is offered as an update (version 0.2.0
+  was held back because that check failed). No change to how the app works.
+
+## [0.2.0] - 2026-12-11
 - The app now comes as a ready-to-use program: a Mac app (Apple chip) and a Windows program, with no
   Python needed.
 - Check for updates now works in those programs. It looks at the published releases, downloads the

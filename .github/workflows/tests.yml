@@ -22,8 +22,9 @@ jobs:
       fail-fast: false   # one system failing should not hide the other's result
       matrix:
         os: [windows-latest, macos-latest]
-        # 3.10 is the oldest Python the README supports; 3.x is the newest release.
-        python-version: ['3.10', '3.x']
+        # 3.10 is the oldest Python the README supports; 3.12 is the one the release build uses;
+        # 3.x is the newest release.
+        python-version: ['3.10', '3.12', '3.x']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -39,12 +40,12 @@ jobs:
         run: python -c "import tkinter; root = tkinter.Tk(); root.withdraw(); print('Tk', tkinter.TkVersion); root.destroy()"
       - name: Tests
         shell: bash
-        run: python -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
+        run: python -X faulthandler -m unittest discover -s tests -t . -v 2>&1 | tee tests.log
       # Read back later without signing in (tools/ci_status.py): one annotation per failing test.
       - name: Name the failing tests
         if: failure()
         shell: bash
-        run: grep -E '^(FAIL|ERROR):' tests.log | head -20 | sed 's/^/::error title=Failing test::/' || true
+        run: grep -E '^(FAIL|ERROR):|Fatal Python error|File ".*tests' tests.log | head -20 | sed 's/^/::error title=Failing test::/' || true
       - name: List the tests that only run on a Mac
         if: always()
         shell: bash
